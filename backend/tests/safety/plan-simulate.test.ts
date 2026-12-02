@@ -117,6 +117,53 @@ test('POST /safety/plan/simulate 只读情景推演契约', async t => {
       assert.equal(response.body.state.publishable, false);
     });
 
+    await t.test('estimated_persons 按在留容量比例分摊且总量精确', async () => {
+      const response = await server.request('/api/v1/safety/plan/simulate', jsonBody({
+        estimated_persons: 30000,
+        horizon_minutes: 20,
+      }));
+      assert.equal(response.status, 200);
+      assert.equal(response.body.applied.estimated_persons, 30000);
+      assert.equal(response.body.applied.horizon_minutes, 20);
+      assert.ok(response.body.plan, `应生成方案，实际状态 ${response.body.state.state}`);
+      assert.equal(response.body.plan.total_persons, 30000);
+      assert.equal(response.body.plan.horizon_minutes, 20);
+
+      const scenario = await server.request('/api/v1/safety/scenario');
+      const enabled = (scenario.body.regions as Array<{ id: string; enabled: boolean; holding_capacity_persons: number }>)
+        .filter(region => region.enabled);
+      const totalCapacity = enabled.reduce((sum, region) => sum + region.holding_capacity_persons, 0);
+      const demand = new Map<string, number>(
+        (response.body.plan.demand_by_region as Array<{ region_id: string; persons: number }>)
+          .map(item => [item.region_id, item.persons]),
+      );
+      const totalDemand = [...demand.values()].reduce((sum, value) => sum + value, 0);
+      assert.equal(totalDemand, 30000);
+      for (const region of enabled) {
+        const expected = 30000 * region.holding_capacity_persons / totalCapacity;
+        assert.ok(
+          Math.abs((demand.get(region.id) ?? 0) - expected) <= 1,
+          `${region.id} 分摊 ${demand.get(region.id)} 与按容量比例 ${expected} 相差超过 1 人`,
+        );
+      }
+    });
+
+    await t.test('通道容量倍率与临时开放出口只作用于本次推演', async () => {
+      const response = await server.request('/api/v1/safety/plan/simulate', jsonBody({
+        disabled_exits: ['GATE_02_G02'],
+        opened_exits: ['GATE_02_G02'],
+        corridor_capacity_multiplier: 1.4,
+      }));
+      assert.equal(response.status, 200);
+      assert.equal(response.body.applied.corridor_capacity_multiplier, 1.4);
+      assert.ok(response.body.exclusions.some((item: any) => item.id === 'GATE_02_G02' && item.reason === 'disabled_by_simulation'));
+      // 同时关闭与开放视为自相矛盾，保留关闭语义，不得静默放宽约束。
+      assert.equal(
+        response.body.exclusions.some((item: any) => item.id === 'GATE_02_G02' && item.reason === 'opened_by_simulation'),
+        false,
+      );
+    });
+
     await t.test('非法 id 以 exclusions 返回而不是报错', async () => {
       const response = await server.request('/api/v1/safety/plan/simulate', jsonBody({
         disabled_exits: ['NOT_EXIST'],

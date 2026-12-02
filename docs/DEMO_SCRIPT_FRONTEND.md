@@ -5,6 +5,13 @@
 > 数据边界：场景与观测均为合成数据；感知回放为非实时派生数据；AgentArts/昇腾/无人机未实机。
 > 关联材料：[DEMO_SCRIPT_6_8MIN.md](DEMO_SCRIPT_6_8MIN.md)（内容脚本）、[MVP_ARCHITECTURE.md](MVP_ARCHITECTURE.md)、[MVP_LIMITATIONS.md](MVP_LIMITATIONS.md)。
 
+> **⚠ 界面基线已变更（2026-11-29，第十九轮）：本文件部分步骤已失效，尚未按新版重写。**
+> 顶部导航栏的「注入演示数据⌄」下拉（推演 A/B/C + 重置）与 `/legacy` 旧版大屏已删除；
+> 「界面配色」「系统仿真」面板随旧大屏一并移除。当前入口：`/plan`（P1，`/` 也重定向到这里）、
+> `/live`（P2，含 A–E 五档注入面板）、`/sanyang`、`/replay`、`/audit`，以及 `/login`、`/staff`。
+> 下文凡出现「推演 A/B/C」「重置」「界面配色」「系统仿真 / 九步时间轴」的镜头均不再适用；
+> 旧的大屏截图（`01/02/04/05-command-center*.png`）仅作历史证据保留。
+
 ## 1. 录制原则
 
 - **70% 界面操作，20% 证据，10% 边界声明**。架构图最多出现 15 秒。
@@ -269,7 +276,7 @@ npm run verify:evidence
 | S4/S5 | 业务闭环、VoI、工单与审批 | `docs/MVP_RUNBOOK.md`、`evaluation/MVP_REPORT.md` |
 | S5 | Agent 工具与权限 | `docs/MCP_TOOLS.md` |
 | S6 | 安全拒绝与未知不可用 | `docs/LIMITATIONS.md` |
-| S7 | 感知回放边界 | `data/perception/citystreet-display/PROVENANCE.json` |
+| S7 | 感知算法验证（P3）与回放边界 | `data/perception/citystreet-display/PROVENANCE.json`、`frontend/src/pages/replay/PerceptionVerificationPanel.tsx` |
 | 附录 9 | 仿真链路与人工闭环 | `backend/src/services/mvp/simulation.ts`、`backend/tests/mvp/simulation.test.ts` |
 | S8 | 测试与证据校验 | `evaluation/MANIFEST.json`、`research/CLAIMS.md` |
 | S9 | 未验证项 | `docs/MVP_LIMITATIONS.md`、`docs/PROJECT_STATUS.md` |

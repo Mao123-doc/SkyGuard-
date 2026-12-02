@@ -9,9 +9,12 @@
 | raw | 每次运行产生的原始 JSON（含 per-trial 记录） | `evaluation/v61/`、`evaluation/v6/`、`evaluation/competition/`、`evaluation/mvp/` | 不手工修改；只由脚本生成 |
 | summary | 复算结果、校验结果、性能数据 | `evaluation/v61/verification.json`、`evaluation/performance.json` | 可由 raw 复算 |
 | report | 人类可读报告 | `evaluation/*_REPORT.md`、`evaluation/DATA_MANIFEST.md` | 数字必须来自 raw/summary |
-| display | 感知回放展示包（前端演示用） | `data/perception/<package>/` | 必须附 `PROVENANCE.json`（来源/许可/真值状态/已知误差/文件哈希）；运行时只读；许可未确认的底图不入库 |
+| display | 感知回放展示包（运行数据 + 测试夹具） | `data/perception/<package>/`、`backend/tests/fixtures/perception/<package>/` | 必须附 `PROVENANCE.json`（来源/许可/真值状态/已知误差/文件哈希）；运行时只读；第十轮已恢复运行副本，测试夹具独立保留；许可未确认的底图不入库 |
+| demo-synthetic | 合成演示数据包（三阳广场：底图 / 28 机位 / 14 闸口 / 全天关键统计 / 60 条 5s 样例） | `data/sanyang/`（12 文件 / 2,251,335 字节） | 必须附 `PROVENANCE.md`（来源/合成性质/seed/已知缺口）；原样只读，不参与安全判定、规划、校验或工单；不得声称真实摄录或精度 |
 
-当前尚未物理移动目录；上表是逻辑分层。未来迁移时只改脚本输出路径与文档引用，不删除 raw。
+raw/summary/report 当前尚未物理移动目录；感知回放运行副本位于 `data/perception/citystreet-display/`，测试夹具见 `backend/tests/fixtures/perception/`。上表是逻辑分层。未来迁移时只改脚本输出路径与文档引用，不删除 raw。
+
+`data/sanyang/` 的三阳广场包为**合成模拟**（seed 20261115），由 `GET /api/v1/sanyang/*` 只读暴露；其中 `map/*.geojson`、机位 JSON 与样例 CSV/JSONL 均为上游目录原样复制，全天原始大表不在仓库内（详见 `data/sanyang/PROVENANCE.md` 与 `docs/LIMITATIONS.md` 第 16 节）。
 
 ## 2. 体积与压缩（2026-11-05）
 

@@ -52,6 +52,9 @@
 | `04-command-center-normal.png` | 反馈写回并恢复后的大屏 | `NORMAL`，44/44 可信，方案已校验 |
 | `05-simulation-finished.png` | 仿真结束日志 | `NORMAL`，补采 0 / 保留 44 |
 
+> 第十九轮（2026-11-29）删除了旧版 `/legacy` 大屏：`01` / `02` / `04` / `05` 四张截图均由该页面拍摄，
+> 仅作历史证据保留，不再可复现；重跑脚本时 `/` 会重定向到 `/plan`，画面内容不同。
+
 - 脚本要求 `SKYGUARD_ADMIN_PASSWORD` 环境变量，不把密码写入文件或截图；
 - 本机同时开着其他浏览器标签时，默认 300 次/分钟读接口限流会返回 429；页面 `page_errors` 为空，截图与最终状态不受影响。单浏览器稳态实测约 87 次 GET/分钟，低于默认上限；多标签/多端同时观看时可按部署需要调整 `RATE_LIMIT_MAX`。
 
@@ -92,6 +95,6 @@
 说明：
 
 - 这是“包内容 + 已验证依赖”的复现，不是全新机器上的 `npm ci`；干净机器复现仍列为提交前人工步骤；
-- 包内保留了后端证据测试所需的 `evaluation/v65`、`evaluation/voi-v2` 最终 run，以及 `evaluation/competition`、`evaluation/real-data` 和 `data/perception/citystreet-display/PROVENANCE.json`；
+- 包内保留了后端证据测试所需的 `evaluation/v65`、`evaluation/voi-v2` 最终 run，以及 `evaluation/competition`、`evaluation/real-data` 和 `data/perception/citystreet-display/PROVENANCE.json`；`backend/tests/fixtures/perception/citystreet-display/` 继续作为独立测试夹具；
 - `verify:evidence` 与 `freeze:verify:baseline` 需要完整 `evaluation/` 与 V7.2 完整快照，提交包只保留摘要/最小最终 run，因此这两项以第 2 节开发仓库结果为准；
 - 临时目录与依赖 junction 在测试后删除，未进入提交包。

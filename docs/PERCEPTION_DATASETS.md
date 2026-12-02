@@ -49,10 +49,15 @@ data/perception/<dataset>/
 5. 现场标定摄像机，更新场景 `calibration_status/version`；
 6. 在文档中区分 measured / estimated / simulated。
 
-## 6. 感知回放展示包（已接入，demo_only）
+## 6. 感知回放展示包（运行数据，demo_only）
 
-`data/perception/citystreet-display/` 是一个**已落地的感知派生回放包**，用于验证前端时间轴、
-热力与区域查询，并为"真实视频 → 跟踪 → 地面投影 → 区域统计"这条链路提供可回放的样本。
+CityStreet 展示包是一个**已验证的感知派生回放包**，用于验证前端时间轴、热力与区域查询，
+并为"真实视频 → 跟踪 → 地面投影 → 区域统计"这条链路提供可回放的样本。
+
+第十轮已恢复运行副本 `data/perception/citystreet-display/`，默认部署的
+`GET /api/v1/perception/displays` 返回 1 个包（`citystreet-display`）。
+`backend/tests/fixtures/perception/citystreet-display/` 保留为既有后端契约测试的独立夹具。
+该包在 `/replay` 的「感知算法验证」区块展示，仍为 `demo_only`，不代表本场地实时画面。
 
 | 组成 | 说明 |
 | --- | --- |

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import {
   adaptDisplayFrame,
@@ -8,11 +9,30 @@ import {
   zoneAreaM2,
   type RegionMapping,
 } from '../../src/services/perception/adapter';
-import { loadDisplayPackage } from '../../src/services/perception/display';
+import { loadDisplayPackage, resetDisplayCacheForTests } from '../../src/services/perception/display';
 import { makeMvpFixture, ADMIN } from '../mvp/fixtures';
 import { PredictionService } from '../../src/services/mvp/prediction';
 
 const PACKAGE = 'citystreet-display';
+const PERCEPTION_FIXTURE_ROOT = path.resolve(__dirname, '../fixtures');
+
+/**
+ * 运行数据包已从 `data/perception` 移除；同一份字节仅作为测试夹具保留，
+ * 用于验证解析、密度适配与 fail-closed 行为。这里临时切换 DATA_ROOT，
+ * 不改变生产默认数据目录。
+ */
+function loadDisplayFixture() {
+  const previous = process.env.DATA_ROOT;
+  process.env.DATA_ROOT = PERCEPTION_FIXTURE_ROOT;
+  try {
+    resetDisplayCacheForTests();
+    return loadDisplayPackage(PACKAGE);
+  } finally {
+    if (previous === undefined) delete process.env.DATA_ROOT;
+    else process.env.DATA_ROOT = previous;
+    resetDisplayCacheForTests();
+  }
+}
 
 test('鞋带公式计算米制多边形面积', () => {
   const area = zoneAreaM2([[0, 0], [10, 0], [10, 20], [0, 20]]);
@@ -38,7 +58,7 @@ test('图像人数缺少区域映射时不能生成密度，也不能进入安�
 });
 
 test('CityStreet 派生帧可计算演示密度，但无真值/未标定时 fail closed', () => {
-  const loaded = loadDisplayPackage(PACKAGE);
+  const loaded = loadDisplayFixture();
   const frame = loaded.frames[0];
   const drafts = adaptDisplayFrame(loaded, frame);
   assert.equal(drafts.length, frame.zone_stats.length);
@@ -53,7 +73,7 @@ test('CityStreet 派生帧可计算演示密度，但无真值/未标定时 fail
 });
 
 test('即使区域映射为 assumed_demo 也不得进入安全域', () => {
-  const loaded = loadDisplayPackage(PACKAGE);
+  const loaded = loadDisplayFixture();
   const frame = loaded.frames[0];
   const mapping: RegionMapping = {
     region_id: 'R_S04_L1_CREST',
@@ -150,7 +170,7 @@ test('面积与场景区域不一致或置信度不足时降级为不可信观�
 test('感知→观测→预测→VoI→风险链路可运行，且不可信输入使安全域降级', () => {
   const fixture = makeMvpFixture();
   try {
-    const loaded = loadDisplayPackage(PACKAGE);
+    const loaded = loadDisplayFixture();
     const drafts = adaptDisplayFrame(loaded, loaded.frames[0])
       .filter(item => item.provenance.zone_id === 'N')
       .map(item => ({

@@ -2,14 +2,18 @@ import TopBar from '../../components/TopBar';
 import type { TimeSegment } from '../../components/TimeSegmentSwitch';
 import DutyTable from '../../components/DutyTable';
 import OccupancyGrid from '../../components/OccupancyGrid';
-import DroneFeed from '../../components/DroneFeed';
 import VerdictCard from '../../components/VerdictCard';
 import ThresholdCard from '../../components/ThresholdCard';
 import NetworkMap from '../command-center/components/NetworkMap';
-import { MAP_MIN_ZOOM } from '../command-center/commandCenterUtils';
-import safetyApi, { type SafetyScenarioSummary, type SafetyStatus } from '../../services/safetyApi';
+import MapLegend, { MapModeBadge } from '../command-center/components/MapLegend';
+import MapLineAnnotations from '../command-center/components/MapLineAnnotations';
+import ZoneAlertOverlay from '../command-center/components/ZoneAlertOverlay';
+import DemoInjectButton from './components/DemoInjectButton';
+import PerceptionSourceCard from './components/PerceptionSourceCard';
+import { MAP_MIN_ZOOM, degradedObservationHint, deriveOccupancyRisk, deriveZoneAlert, excludeGatePlazaRegions, latestValidObservations, mapViewportBounds, resolveRouteDisplayMode, sumLatestObservationCounts } from '../command-center/commandCenterUtils';
+import safetyApi, { type SafetyScenarioSummary, type SafetyStatus, type SafetyUavSummary } from '../../services/safetyApi';
 import mvpApi, { type MvpDashboard, type StaffMember } from '../../services/mvpApi';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import './LivePage.css';
 import '../command-center/CommandCenterPage.css';
 
@@ -19,44 +23,13 @@ function readSegment(): TimeSegment {
   return value === 'active' || value === 'exit' ? value : 'entry';
 }
 
-function StaffContract({ staff, exits, loading }: { staff: StaffMember[]; exits: SafetyStatus['exits']; loading: boolean }) {
-  const rows = exits.map(exit => ({
-    exit,
-    assigned: staff.find(member => member.region_id === exit.region_id),
-  }));
-  return <section className="live-staff-contract">
-    <header><div><span>STAFF CONTRACT</span><h2>值守与指令字段</h2></div><small>{loading ? '正在读取' : `${rows.length} 个入口`}</small></header>
-    <p>人员来自 GET /api/v1/mvp/staff；后端未返回 duty、instruction、queue 字段时保持空态。</p>
-    <div className="live-staff-grid">
-      {rows.map(({ exit, assigned }) => <article key={exit.id} data-state={exit.effective_status}>
-        <strong>{exit.name}</strong>
-        <span>{assigned?.name ?? '未分配值守人'}</span>
-        <small>{assigned?.status ?? '人员状态未知'} · {assigned?.role ?? '角色未知'}</small>
-        <div><b>排队</b><em>暂无后端字段</em></div>
-        <div><b>系统建议</b><em>{exit.usable && exit.effective_status === 'open' ? '按安全状态运行' : '入口受限，人工复核'}</em></div>
-        <div><b>当前指令</b><em>暂无后端字段</em></div>
-      </article>)}
-      {!rows.length ? <p className="live-empty">暂无入口与值守数据</p> : null}
-    </div>
-    {/* TODO: 等后端 staff.duty / staff.instruction / queue 字段 */}
-    <footer>岗位值守、现场指令和排队数当前未由 API 提供。</footer>
-  </section>;
-}
-
-function LiveSummary({ count, capacity, suggested, source }: { count: number | null; capacity: number | null; suggested: number | null; source: string }) {
+function LiveSummary({ count, capacity, suggested, source, action }: { count: number | null; capacity: number | null; suggested: number | null; source: string; action?: ReactNode }) {
   const number = (value: number | null) => value === null ? '—' : value.toLocaleString('zh-CN');
   return <section className="live-summary" aria-label="当前场馆指标">
     <div><span>抽样估测人数</span><strong>{number(count)}{count !== null ? <small>人</small> : null}</strong><small>{source}</small></div>
     <div><span>区域容量合计</span><strong>{number(capacity)}<small>人</small></strong></div>
     <div><span>建议疏散区域</span><strong className={suggested ? 'is-warn' : ''}>{suggested ?? '—'}{suggested !== null ? <small>个</small> : null}</strong></div>
-  </section>;
-}
-
-function OfflineMonitor() {
-  return <section className="live-monitor">
-    <header><div><span>现场监控</span><h2>现场监控</h2></div></header>
-    <div className="live-signal-offline"><strong>视频信号未接入</strong><span>未接入实时视频源</span></div>
-    <p>摄像头列表与健康状态见无人机/摄像头状态；不生成缩略画面。</p>
+    {action ? <div className="live-summary-action">{action}</div> : null}
   </section>;
 }
 
@@ -116,16 +89,26 @@ export default function LivePage() {
   const [scenario, setScenario] = useState<SafetyScenarioSummary | null>(null);
   const [dashboard, setDashboard] = useState<MvpDashboard | null>(null);
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [uav, setUav] = useState<SafetyUavSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState(MAP_MIN_ZOOM);
   const [mapCenter, setMapCenter] = useState<{ x: number; y: number } | null>(null);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const layers = { landmarks: true, regions: true, risks: true, corridors: true, validated: true, candidate: true, incidents: true };
   const refresh = useCallback(async () => {
-    try {
-      const [nextStatus, nextDashboard, nextScenario, nextStaff] = await Promise.all([safetyApi.status(), mvpApi.dashboard(), safetyApi.scenario(), mvpApi.staff()]);
-      setStatus(nextStatus); setDashboard(nextDashboard); setScenario(nextScenario); setStaff(nextStaff); setError(null);
-    } catch (cause) { setError((cause as Error).message); }
+    // 任一接口失败不得丢弃其余成功结果；只有 status 与 dashboard 同时失败才显示全局错误。
+    const [statusR, dashR, scenR, staffR, uavR] = await Promise.allSettled([
+      safetyApi.status(), mvpApi.dashboard(), safetyApi.scenario(), mvpApi.staff(), safetyApi.uav(),
+    ]);
+    if (statusR.status === 'fulfilled') setStatus(statusR.value);
+    if (dashR.status === 'fulfilled') setDashboard(dashR.value);
+    if (scenR.status === 'fulfilled') setScenario(scenR.value);
+    if (staffR.status === 'fulfilled') setStaff(staffR.value);
+    if (uavR.status === 'fulfilled') setUav(uavR.value);
+    const coreFailed = statusR.status === 'rejected' && dashR.status === 'rejected';
+    setError(coreFailed
+      ? ((statusR.reason as Error)?.message ?? '核心接口读取失败')
+      : null);
   }, []);
   useEffect(() => {
     void refresh();
@@ -133,42 +116,81 @@ export default function LivePage() {
     return () => window.clearInterval(timer);
   }, [refresh]);
   const liveStatus = dashboard?.safety ?? status;
-  const latestByRegion = new Map<string, SafetyStatus['observations'][number]>();
-  for (const observation of liveStatus?.observations ?? []) {
-    if (!observation.valid) continue;
-    const previous = latestByRegion.get(observation.region_id);
-    if (!previous || Date.parse(observation.observed_at) > Date.parse(previous.observed_at)) latestByRegion.set(observation.region_id, observation);
-  }
-  const latestCount = latestByRegion.size ? [...latestByRegion.values()].reduce((sum, observation) => sum + observation.estimated_count, 0) : null;
-  const capacity = scenario?.regions.reduce((sum, region) => sum + region.holding_capacity_persons, 0) ?? null;
-  const suggestedRegions = latestByRegion.size && scenario ? scenario.regions.filter(region => {
+  // 每区域只取最新一条有效观测：历史观测不得与当前加压值重复累加。
+  const latestByRegion = latestValidObservations(liveStatus?.observations ?? []);
+  const latestCount = sumLatestObservationCounts(liveStatus?.observations ?? []);
+  // 区域口径：活动进行只看 33 个非闸口区域（滩顶主平台 / 耐水生态带 / 亲水步道各 11 个）；
+  // 闸口广场归场次入口与散场路径，进场 / 散场段仍显示全部 44 个区域。
+  const mapRegions = scenario?.regions ?? liveStatus?.regions ?? [];
+  const activeRegions = excludeGatePlazaRegions(mapRegions);
+  const activeRegionIds = new Set(activeRegions.map(region => region.id));
+  const scopedRegions = segment === 'active' ? activeRegions : mapRegions;
+  const scopedRisks = segment === 'active'
+    ? (liveStatus?.risks ?? []).filter(risk => activeRegionIds.has(risk.regionId))
+    : (liveStatus?.risks ?? []);
+  const scopedObservations = segment === 'active'
+    ? (liveStatus?.observations ?? []).filter(observation => activeRegionIds.has(observation.region_id))
+    : (liveStatus?.observations ?? []);
+  // 顶部 KPI 仍是全场馆口径（闸口广场的人也要计入），只有占用表 / 阈值面板按 33 个非闸口区域展示。
+  const capacity = scenario ? mapRegions.reduce((sum, region) => sum + region.holding_capacity_persons, 0) : null;
+  const suggestedRegions = latestByRegion.size && scenario ? mapRegions.filter(region => {
     const observation = latestByRegion.get(region.id);
     return observation && region.holding_capacity_persons > 0 && observation.estimated_count / region.holding_capacity_persons > 0.85;
   }).length : null;
   const latestObservedAt = [...latestByRegion.values()].reduce<string | null>((latest, observation) => !latest || Date.parse(observation.observed_at) > Date.parse(latest) ? observation.observed_at : latest, null);
   const observationSource = latestByRegion.size === 0 ? '暂无观测' : [...latestByRegion.values()].some(item => item.source === 'simulation') ? '演示数据' : `采样于 ${new Date(latestObservedAt!).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  const routeDisplayMode = resolveRouteDisplayMode(liveStatus, !error);
+  const routeCount = routeDisplayMode === 'validated'
+    ? liveStatus?.plan?.routes.length ?? 0
+    : routeDisplayMode === 'candidate'
+      ? liveStatus?.candidate_plan?.routes.length ?? 0
+      : 0;
+  const mapStatus = liveStatus
+    ? { ...liveStatus, risks: deriveOccupancyRisk(mapRegions, liveStatus.observations, liveStatus.risks) }
+    : null;
+  // 地图染色原因：容量 / 密度 / 结构性三类，结构性风险只进面板不染色。
+  // 必须以地图实际使用的区域（mapStatus.regions）为准，否则 scenario 与后端区域不一致时会错位。
+  const zoneAlertRegions = mapStatus?.regions ?? mapRegions;
+  const zoneAlerts = deriveZoneAlert(zoneAlertRegions, liveStatus?.observations ?? [], liveStatus?.risks ?? []);
+  const mapBounds = mapViewportBounds(zoneAlertRegions);
+  const criticalRegionIds = mapStatus?.risks
+    .filter(risk => risk.level === 'critical')
+    .map(risk => risk.regionId) ?? [];
   return <div className="live-page">
     <TopBar showSegments onSegmentChange={setSegment} />
     <main className="live-content">
-      <LiveSummary count={latestCount} capacity={capacity} suggested={suggestedRegions} source={observationSource} />
+      <LiveSummary
+        count={latestCount}
+        capacity={capacity}
+        suggested={suggestedRegions}
+        source={observationSource}
+        action={<DemoInjectButton scenario={scenario} regions={scenario?.regions ?? liveStatus?.regions ?? []} status={liveStatus} onDone={refresh} />}
+      />
       {error ? <p className="live-error" role="alert">当前数据读取失败：{error}；请勿将缓存或空值视为实时状态。</p> : null}
+      {segment === 'active' ? <p className="live-scope-note">活动进行仅显示 {scopedRegions.length} 个非闸口区域（滩顶主平台 / 耐水生态带 / 亲水步道各 11 个）；闸口广场见「场次入口」与「散场路径」，散场仍按全部 {mapRegions.length} 个区域规划。</p> : null}
       <div className="live-entry-grid">
         {segment === 'entry' ? <>
           {/* TODO: 等后端 staff.instruction 字段；DutyTable 当前明确显示“未知”。 */}
           <DutyTable exits={liveStatus?.exits ?? []} staff={staff} regions={scenario?.regions ?? liveStatus?.regions ?? []} observations={dashboard?.safety.observations ?? []} loading={!liveStatus || !dashboard} />
-          <div className="live-center-stack"><OccupancyGrid regions={scenario?.regions ?? liveStatus?.regions ?? []} risks={dashboard?.safety.risks ?? []} observations={dashboard?.safety.observations ?? []} loading={!dashboard} /><DroneFeed cameras={dashboard?.cameras ?? []} loading={!dashboard} /></div>
+          <div className="live-center-stack live-entry-stack">
+            <PerceptionSourceCard scenario={scenario} status={liveStatus} uav={uav} loading={!liveStatus} />
+          </div>
           <div className="live-right-stack"><VerdictCard status={liveStatus} cameras={dashboard?.cameras ?? []} segment={segment} loading={!liveStatus || !dashboard} /><DecisionPipeline status={liveStatus} /></div>
         </> : segment === 'active' ? <>
-          <OccupancyGrid regions={scenario?.regions ?? liveStatus?.regions ?? []} risks={dashboard?.safety.risks ?? []} observations={dashboard?.safety.observations ?? []} loading={!dashboard} />
-          <div className="live-center-stack"><OfflineMonitor /><ThresholdCard risks={liveStatus?.risks ?? []} incidents={liveStatus?.incidents ?? []} /></div>
+          <OccupancyGrid regions={scopedRegions} risks={scopedRisks} observations={scopedObservations} loading={!dashboard} scopeNote="仅 33 个非闸口区域" />
+          <div className="live-center-stack live-active-stack">
+            <PerceptionSourceCard scenario={scenario} status={liveStatus} uav={uav} loading={!liveStatus} />
+            <ThresholdCard risks={scopedRisks} incidents={liveStatus?.incidents ?? []} regions={scopedRegions} observations={scopedObservations} onLocate={setSelectedRegion} />
+          </div>
           <div className="live-right-stack"><VerdictCard status={liveStatus} cameras={dashboard?.cameras ?? []} segment={segment} loading={!liveStatus || !dashboard} /><DecisionPipeline status={liveStatus} /></div>
         </> : <>
           <OccupancyGrid regions={scenario?.regions ?? liveStatus?.regions ?? []} risks={dashboard?.safety.risks ?? []} observations={dashboard?.safety.observations ?? []} loading={!dashboard} />
-          {liveStatus ? <section className="live-map-panel"><header><div><span>疏散路线图</span><h2>疏散路线图</h2></div><span>{{ NORMAL: '常态运行', REROUTE: '事件重构', DEGRADED: '感知降级', REJECT: '安全拒绝' }[liveStatus.state.state]}</span></header><NetworkMap map={scenario?.map} status={liveStatus} selectedRegion={selectedRegion} onSelectRegion={setSelectedRegion} allowRoutes={!error} zoom={mapZoom} setZoom={setMapZoom} center={mapCenter} setCenter={setMapCenter} showBackdrop={false} layers={layers} /><div className="live-map-validation">{liveStatus.validation ? `独立校验：${liveStatus.validation.valid ? '通过' : '未通过'}` : '独立校验结果：暂无记录'} · 路线显示遵循后端安全状态</div></section> : <section className="live-map-panel live-signal-offline">正在读取网络状态…</section>}
+          <div className="live-exit-center-stack">
+          {liveStatus && mapStatus ? <section className="live-map-panel"><header><div><span>疏散路线图</span><h2>疏散路线图</h2></div><MapModeBadge mode={routeDisplayMode} routeCount={routeCount} /></header><MapLegend state={liveStatus.state.state} mode={routeDisplayMode} routeCount={routeCount} alerts={zoneAlerts} /><div className="cc-map-wrap"><NetworkMap map={scenario?.map} status={mapStatus} selectedRegion={selectedRegion} onSelectRegion={setSelectedRegion} allowRoutes={!error} zoom={mapZoom} setZoom={setMapZoom} center={mapCenter} setCenter={setMapCenter} showBackdrop={false} layers={layers} /><ZoneAlertOverlay alerts={zoneAlerts} regions={zoneAlertRegions} bounds={mapBounds} zoom={mapZoom} center={mapCenter} /><MapLineAnnotations state={liveStatus.state.state} mode={routeDisplayMode} routeCount={routeCount} criticalRegionIds={criticalRegionIds} /></div><div className="live-map-validation">{liveStatus.validation ? `独立校验：${liveStatus.validation.valid ? '通过' : '未通过'}` : '独立校验结果：暂无记录'} · 路线显示遵循后端安全状态 · 区域框色表示容量/密度原因，结构性风险不染色</div>{liveStatus.state.state === 'DEGRADED' ? <p className="live-map-degraded-hint" role="status">{degradedObservationHint((liveStatus.observations ?? []).length, scenario?.config.max_observation_age_seconds ?? null)}</p> : null}</section> : <section className="live-map-panel live-signal-offline">正在读取网络状态…</section>}
+          </div>
           <div className="live-right-stack"><VerdictCard status={liveStatus} cameras={dashboard?.cameras ?? []} segment={segment} loading={!liveStatus || !dashboard} /><ExitOperations status={liveStatus} dashboard={dashboard} /></div>
         </>}
       </div>
-      <StaffContract staff={staff} exits={status?.exits ?? []} loading={!status || !dashboard} />
       <LiveDataLegend />
       <LiveNotice notice={dashboard?.scenario.notice} />
     </main>

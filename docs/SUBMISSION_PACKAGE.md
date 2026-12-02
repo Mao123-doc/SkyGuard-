@@ -130,6 +130,9 @@ npm run dev         # 后端 :8010 + 前端 :5173
 | `screenshots/04-command-center-normal.png` | 反馈写回后 `NORMAL`，44/44 可信，方案通过独立校验 |
 | `screenshots/05-simulation-finished.png` | 仿真结束日志：补采基线、事件解除、状态复位 |
 
+> 说明（第十九轮，2026-11-29）：旧版 `/legacy` 大屏已删除。上表 `01` / `02` / `04` / `05` 截图由该页面拍摄，
+> 仅作历史证据保留；重跑 `capture-submission.mjs` 时 `/` 重定向到 `/plan`，画面与旧截图不同。
+
 重拍命令（需先 `npm run dev`，并临时设置 `SKYGUARD_ADMIN_PASSWORD`，不要把密码写进文件）：
 
 ```bash
@@ -162,7 +165,7 @@ npm run verify:evidence                    # 可选：需要完整 evaluation/ �
 | 路线稳定性 | `v73-stability.ts`、V7.3/V7.5 证据 | 有代价；部分配置为负结果 |
 | 低误报检测/融合 | `detection/surge.ts`、`fusion/fusion.ts`、V7.5 证据 | 合成机制；可用率有下降 |
 | Agent 权限边界 | `ops.ts`、Agent 测试、MCP 15 工具 | AgentArts 未实机 |
-| 感知回放 | `data/perception/*/PROVENANCE.json` | 非实时、无真值、许可待核 |
+| 感知回放 | `data/perception/citystreet-display/`、`frontend/src/pages/replay/PerceptionVerificationPanel.tsx` | 非实时、无真值、许可待核；P3 仅作算法链路验证 |
 
 主张等级与负结果以 [`research/CLAIMS.md`](research/CLAIMS.md) 为准；本文只做索引。
 

@@ -23,7 +23,7 @@
 | C16 | 冷却+退避重试提高调查成功率 | V6.1：同 2 次尝试预算下 92% vs 92%，检测/决策相同 | **不支持** | V6-B 的 91% vs 68.6% 是 2 次 vs 1 次尝试，不是重试效应 |
 | C17 | 邻居信息可改善短时预测 | V6-C：相对改进 4.8%/5.1%/8.4% | 部分验证（合成） | 共享趋势假设；真实数据未验证 |
 | C18 | 人群计数评测流程可用 | `evaluation/real-data/`：数据加载、P2PNet 适配、per-image 结果、复算与复跑 | VERIFIED | 仅单数据集；不证明真实场馆精度 |
-| C19 | 感知派生数据可端到端进入前端展示（时间轴/热力/区域查询） | `data/perception/citystreet-display/`（CityStreet C3，60 帧）+ `tests/perception/display-api.test.ts` 12 用例 + `PerceptionReplayPanel.test.tsx` 7 用例 | VERIFIED（仅展示链路） | 派生显示数据、近似配准、**无真值**；不得用于报告精度，且不参与规划/校验 |
+| C19 | 感知派生数据可端到端进入前端展示（时间轴/热力/区域查询） | `backend/tests/fixtures/perception/citystreet-display/`（测试夹具，CityStreet C3，60 帧；运行副本已于第八轮从 `data/perception/` 移除）+ `tests/perception/display-api.test.ts` 12 用例 + `PerceptionReplayPanel.test.tsx` 7 用例 | VERIFIED（仅展示链路；运行数据未分发） | 派生显示数据、近似配准、**无真值**；默认部署不显示该包；不得用于报告精度，且不参与规划/校验 |
 | C20 | 在相同动作覆盖与相同预算下，多区域 VoI 的总风险降低仍高于单区域，但效率不占优 | `evaluation/voi-v2/2026-11-08T17-00-16-896Z/`（30 seeds × 40 trials）：多 0.1711 vs 单 0.0446，配对差 0.1265 [0.1209,0.1321]，d_z=1.27；效率 0.2971 vs 0.2643，差 0.0328 [0.0140,0.0515] | PARTIALLY_SUPPORTED | 合成数据、目标轮换；随机效率 0.3433、启发式 0.3961 高于多区域；V6.2 效应量被信息权限放大 |
 | C21 | 调查预算准入计入候选动作自身成本与预留，越界候选被拒绝 | `backend/src/services/mvp/budget.ts`；`budget.test.ts`（0.9+1.0>1.0、等值允许、NaN、预留）；`agent-budget.test.ts` | VERIFIED | 仅业务预算；派发时的资源预留尚未与工单联动 |
 | C22 | MCP HTTP 与网页 API 共享同一业务状态 | `tests/mvp/mcp-http.test.ts`：通过 `/mcp` 创建工单，网页侧 `getMvpService()` 读到同一工单 | VERIFIED（单实例） | 无独立 MCP 鉴权层；多实例一致性未实现 |
@@ -259,3 +259,15 @@
 5. C79 必须写「离线膝点上界」与「约束选择退回无承诺」；
 6. C80 必须同时报告可用率损失与 fail-closed 语义；
 7. C82 必须写「Docker 未验证、AgentArts stub、无 NPU」。
+
+
+## 展示链路新增主张（2026-11-27）
+
+| # | 主张 | 证据 | 状态 | 边界 |
+| --- | --- | --- | --- | --- |
+| C84 | 三阳广场仿真包可端到端进入只读演示页（地图 / 机位 / 闸口 / 回放 / 区域表），且不进入安全判定 | `data/sanyang/`（12 文件 / 2,251,335 字节，合成 seed 20261115）+ `backend/src/api/v1/sanyang.ts` 5 个只读接口 + `tests/sanyang/sanyang-api.test.ts` 8 用例 + `frontend/src/pages/sanyang/__tests__/sanyangPage.test.tsx` 20 用例 | VERIFIED（仅展示链路） | 合成模拟、非真实摄录；12 分区/14 闸口/28 虚拟 机位与 44 区域基线无映射；60 条 5s 样例仅覆盖 0.35% 且为凌晨低谷；不参与规划/校验/工单 |
+
+引用规则：
+
+1. C84 必须同时写「合成模拟」「60 条样例仅覆盖 0.35%」「不参与规划/校验/工单」；
+2. 不得用本页数据表述真实场馆测绘、实际客流或视觉检测精度。

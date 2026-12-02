@@ -62,8 +62,11 @@ SkyGuard 是一个**公共安全应急疏散辅助决策原型**，用于研究�
 
 ### 3.3 感知回放展示包（CityStreet C3，demo_only）
 
-`data/perception/citystreet-display/` 是对香港城市大学 VISAL **CityStreet** 数据集
-C3 机位 2280–2339 帧做头部检测 + 跟踪 + 单应近似地面投影后生成的**派生显示数据**。
+CityStreet 展示包是对香港城市大学 VISAL **CityStreet** 数据集 C3 机位 2280–2339 帧
+做头部检测 + 跟踪 + 单应近似地面投影后生成的**派生显示数据**。第十轮已恢复运行副本
+`data/perception/citystreet-display/`，并在 `/replay` 的「感知算法验证」区块中展示；
+`backend/tests/fixtures/perception/citystreet-display/` 保留为独立契约测试夹具。
+运行副本仍为 `demo_only`：只进入只读展示 API 与前端算法验证区块，不代表本场地实时画面。
 
 - **不是真实场馆测绘**：13 个区域（N/S/W/E/N-A…/Center）是该路口的**人流分区**，
   与 `data/scenarios/*.json` 的 `zones / corridors / exits / capacity` 没有映射关系；
@@ -421,3 +424,22 @@ C3 机位 2280–2339 帧做头部检测 + 跟踪 + 单应近似地面投影后�
 - 「紧急状态机提供实时响应保证」；
 - 「Pareto 膝点可直接在线部署」；
 - 「V7.5 已接入 AgentArts/昇腾实机」。
+
+
+## 16. 三阳广场仿真演示场景（2026-11-27）
+
+- `/sanyang` 展示的是 `data/sanyang/` 合成仿真包（seed 20261115，场景日 2026-11-15 金秋菊花会），
+  **不是真实摄录、实测客流或场馆测绘**；
+- 28 台机位全部为虚拟机位，`UAV-01` 为模拟补盲机位，**未接入任何真实无人机**；
+- `observation_status=synthetic_ground_truth` 是仿真真值，不是视觉检测结果；
+  `quality=ok` 为仿真默认值，不代表真实遮挡/漏检质量；
+- 样例 `region_state_batch_5s_sample.jsonl` 只有 60 条 = 300 秒（00:00:00–00:04:55，25–29 人），
+  占全天 17,280 个窗口的 0.35%，属凌晨低谷；全天曲线只能来自 `summary.json.metrics` 关键点，
+  **不得把 60 条样例当作全天数据**；
+- 全天原始大表（约 3.5 GB / 764 MB 压缩包）未随仓库分发，Release 链接当前 404；
+- 底图 geojson **没有 `zone_id`**，地图不绘制分区热力，密度只在右列 12 分区表展示；
+- `Z12_RIVER_WALK_23M` 标高 16.0m/23.0m 未现场核实（`unverified_16m_vs_23m`），
+  引用其面积/高程必须保留该 provenance；
+- 本包是**独立演示场景**：12 分区（Z01–Z12）/ 14 闸口（G01–G14）/ 28 机位，
+  与现有 safety 基线（44 区域 / 11 出口 / 78 走廊）编号与口径不同，
+  **不得覆盖现有安全基线、观测契约、规划或校验结果**。

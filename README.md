@@ -185,7 +185,7 @@ npm start              # 由后端托管 frontend/dist
 - 指挥大屏：`http://localhost:5173/`（开发）或 `http://localhost:8010/`（构建后）
 - 操作登录：`/login`
 - API：`/api/v1/safety/status`、`/api/v1/safety/scenario`、`/api/v1/safety/scenarios`
-- 感知回放（只读、纯展示）：`/api/v1/perception/displays`、`/api/v1/perception/displays/citystreet-display`
+- 感知回放（只读、纯展示）：`/api/v1/perception/displays`（运行数据包为 `citystreet-display`；仅用于 `/replay` 感知算法验证区块，不参与规划与校验）
 
 ### 认证
 
@@ -256,11 +256,16 @@ backend/
   scripts/                    # 演示、基准、隔离 E2E 服务
   python/crowd_service.py     # CPU 视频人群计数（可选）
 frontend/
-  src/pages/command-center/   # 指挥大屏
+  src/pages/plan/             # P1 预案推演（`/` 默认入口）
+  src/pages/live/             # P2 现场总览（含 A–E 五档注入面板）
+  src/pages/sanyang/          # P3 三阳广场
+  src/pages/replay/           # 决策回放
+  src/pages/audit/            # 审计记录
+  src/pages/command-center/components/  # 跨页共用地图/图例/路线标注（旧版大屏已于第十九轮删除）
   src/pages/LoginPage.tsx     # 运维登录
   public/scenarios/           # 场景底图
 data/scenarios/               # 场景定义（可替换）
-data/perception/              # 感知回放展示包（派生数据 + PROVENANCE；底图不入库）
+backend/tests/fixtures/perception/ # 感知回放测试夹具（运行数据包已于第八轮移除）
 docs/                         # 场景指南、局限、决策记录
 evaluation/                   # 性能实测产物
 ```

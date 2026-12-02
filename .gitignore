@@ -47,3 +47,9 @@ submission/*.zip.sha256
 
 # 本地演示运行产物（可用 frontend/e2e/capture-submission.mjs 重跑）
 submission/demo-run-*/
+
+# 三阳广场上游数据包原始目录（陈学长 PR 拉取物，36.88 MB）
+# 前端实际使用的是精简副本 data/sanyang/（2.15 MB，已入库）。
+# 原始目录含 19.3MB webm、7.2MB html、4.8MB png 与重复的 UTM 版 geojson，
+# 不提交以避免仓库膨胀。磁盘上仍保留，供答辩演示打开回放 HTML。
+gpt-6/

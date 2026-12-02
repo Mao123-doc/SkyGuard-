@@ -801,3 +801,626 @@ Docker daemon/CI 实跑、第三方安全评审与真实演练。
 - 已生成 `submission/SkyGuard-submission-20261114/` 与同名 zip（约 31 MB / 8.7 MB，462 个文件）；包内后端 **334/334**、前端 **17/17**、`npm run build` 通过（临时目录 + 已验证依赖，不随包分发）。
 - 提交包只保留后端证据测试与界面读取所需的最小 `evaluation/` 最终 run；开发默认口令与开发 JWT 密钥在包内已脱敏，包内不含 `.env`、`admin_config.json`、`node_modules`、审计日志或未授权图片。
 - 仍未验证：AgentArts 真实租户与 Trace、昇腾 NPU/CANN/OM、无人机、真实场馆/摄像机/授权数据、Docker/CI、第三方安全评审与真实演练。
+
+### 2026-11-22：预案工作台 P1（活动参数 / 排序矩阵 / 拒绝建议）
+
+- 活动参数表单：新增必填「预计人数」（默认 30000）；推演时限默认 20 分钟并参与求解；
+  情景名称改为按勾选闸口/区域自动生成且只读。
+- `POST /api/v1/safety/plan/simulate` 新增：
+  - `estimated_persons`：按各启用区域 `holding_capacity_persons` 比例分摊，
+    最大余数法保证合计精确等于请求值；
+  - `horizon_minutes`：覆盖克隆场景的规划时域并参与求解；
+  - `opened_exits`、`corridor_capacity_multiplier`：用于「开放备用闸口」与「单向管制 ×1.4」建议；
+  - `applied` 如实回显以上字段；仍只使用临时实例，不污染当前状态、版本与审计。
+- 情景矩阵：8 格按展示优先级排序（安全拒绝 → 未通过校验 → 常态运行 → 事件重构），
+  每格都必须能由左侧表单勾选得到；排序不改变四态判定优先级
+  （DEGRADED > REJECT > REROUTE > NORMAL）。
+- 固定极端假设不再混入矩阵：独立的「压力测试」区块位于矩阵下方，使用左侧内边距隔离，
+  只读展示「超载 2 倍容量」与「全部出口封锁」两卡；两卡只提供「重算」，不提供
+  「应用建议」，也不作为当前活动参数的推演结论。
+- 第五轮修正（2026-11-22）：
+  - 删除 `capacity_multiplier_of_base` 与硬编码「全部出口失效」矩阵行，`rg` 零结果；
+  - 超载压力测试需求取「当前输入 ×2」与「当前开放出口粗算容量 ×2」的较大者，
+    卡片明示两个来源；默认 30,000 人 / 20 分钟下实际请求 321,600 人，
+    直接调用 `POST /plan/simulate` 实测返回 `REJECT`（168,840/321,600，
+    `unresolved_demand`），避免把低于容量的输入误标为超载；
+  - 矩阵标题固定为「8 个情景 · 对应当前活动参数的后端实时推演」，
+    表头下新增范围说明，明确只有「全部正常」一行与左侧勾选完全一致；
+  - 地图新增折叠式 8 类图例、左下角 HTML 贴线标注卡、面板模式徽章；
+    `resolveRouteDisplayMode` 作为唯一判定入口，缩放/拖拽后标注仍固定；
+  - 1366 宽布局中间列改为 `minmax(560px, 1fr)`，规则表四列可见；
+    P1 顶部只读说明改为 accent 色可点击 summary。
+- 验证（本机，2026-11-22）：后端 **343/343**、前端 **39/39**；`npm run build`、
+  `npm run demo`（3/3）、`npm run demo:mvp`（3/3）通过。矩阵 8 个默认情景
+  （30000 人 / 20 分钟）全部可由左侧表单复现；固定压力测试另行验证拒绝路径。
+
+### 2026-11-22：P2 三时段分工 · 无人机任务卡 · 视频回放搬入 · 演示注入（第六轮）
+
+- 新增只读接口 `GET /api/v1/safety/uav`（紧跟 `/scenario`，不加写鉴权）：
+  - `units` 原样来自 `venue.uav_units`，每个单元恰好 5 键 `id/name/status/source/verified`；
+  - `sorties` 固定 `[]`（后端无航次数据，卡片显示「无在执行航次」）；
+  - `rules` 返回 `RULE_STAIR_CROWD_CONTROL`；缺失时返回全部规则，保证 `rules[0]` 存在；
+  - `dispatch_policy` 事件驱动、3 个触发条件、`continuous_video=false`；
+  - `observation.max_age_seconds` 来自场景配置，`last_valid_at` 来自安全状态。
+- 新增 `backend/tests/safety/uav.test.ts` 4 例：严格 5 键、规则、空航次、策略与新鲜度字段。
+- P2 `/live` 三时段重排：
+  - 入场：左 `DutyTable`，中 `UavMissionCard` + `DroneFeed`，右 `VerdictCard` + `DecisionPipeline`；
+  - 活动进行：左 `OccupancyGrid`，中 `PerceptionReplayPanel` + `ThresholdCard`，
+    右 `VerdictCard` + `DecisionPipeline`；
+  - 散场：左 `OccupancyGrid`，中 `NetworkMap` + `UavMissionCard`，
+    右 `VerdictCard` + `ExitOperations`；
+  - 删除 `OfflineMonitor`；`PerceptionReplayPanel` 从 `/legacy` 移入 P2（`/replay` 保留复用），
+    四个徽章与免责说明原文保留，仅新增可选 `hideOwnHeader`。
+- `UavMissionCard` 显示机队、单元（`verified=false` 显示「未标定」）、当前航次、出动策略、
+  数据新鲜度（实时秒数；有效/过期/无记录三态）与适用规则；不展示目标区域、起飞时刻、
+  留空时长或任何视频画面。
+- `DemoInjectButton` 默认折叠，复用已有 `safetyApi.simulate()`；目标区域与 75/85/90/95%
+  占用率下拉；「清除注入」写回 `scenario.simulation_baseline`（44 个区域）。
+- 实测联动（本机 API；临时脚本已删除）：
+  - 清除基线：`NORMAL`，44 条观测，`plan=feasible`，建议疏散区域 0；
+  - 注入 `R_GATE_01_PLAZA` 90%（6,075 / 6,750 人）：`NORMAL`，建议疏散区域 0 → 1；
+  - 90% 仍在区域容量内，规划仍可行，因此四态**未变化**；不通过伪造超容量数据制造 REJECT；
+  - 全出口封锁 `POST /plan/simulate`：`REJECT`、`infeasible`、`valid=false`，
+    原因为 `unresolved_demand`；`resolveRouteDisplayMode` 在 REJECT 下不绘制绿色路线；
+  - 若初始无基线观测，系统为 `DEGRADED`；点注入后因其它区域仍无有效观测而保持
+    `DEGRADED`，按钮提示「其它区域观测已过期…这是设计行为」。
+- 验证（本机，2026-11-22）：后端 **347/347**（新增 4 例）、前端 **39/39**（含
+  `PerceptionReplayPanel.test.tsx` 7 例）；`npm run build`、`npm run demo`（3/3）、
+  `npm run demo:mvp`（3/3）通过。
+
+### 2026-11-22：修好注入数据 · 密度驱动路线 · 前端收尾（第八轮）
+
+- `DemoInjectButton` 改为两段式，解决「只注入 1 个区域仍为 DEGRADED、散场路线不显示」：
+  - 铺底：把 `scenario.simulation_baseline` 的全部 44 个区域原样写入；
+  - 加压：目标区域改成 `holding_capacity_persons × 占用率`（70/80/85/90/95/100%）；
+  - 「铺底 + 加压」是两次串行 `POST /safety/observations/simulate`，第二次仍带 44 个区域；
+  - 「只铺底」一次写 baseline；「清除全部观测」因无 reset 接口而禁用并说明原因；
+  - 「保持新鲜」每 45 秒重放最近一次成功注入（含加压值），组件卸载清理 interval；
+  - 结果从 `GET /safety/status` 回读 `state.state` 与 `plan.routes.length`，不再自行推算；
+  - `NORMAL + 路线 > 0` / `REJECT` / `DEGRADED` / 其它四态均有解释文案。
+- `LivePage.refresh()` 改用 `Promise.allSettled`，逐接口独立赋值；只有 `status` 与
+  `dashboard` 同时失败才显示全局错误横幅，`/safety/uav` 等单接口失败不再导致整页空白。
+- P2「活动进行」移除 `PerceptionReplayPanel`，新增 `PerceptionSourceCard`：
+  - 实时视频固定「未接入」；无人机可用数取 `uav.units[].status`；
+  - 「规划是否依赖视频？」固定「否」，并说明观测驱动的全链路；
+  - 最近有效观测按 `last_valid_observation_at` 与 90 秒上限逐秒计算三态；
+  - 接入方式原文展示 `POST /api/v1/safety/observations`。
+- `MapLineAnnotations` 修正无路线文案：`DEGRADED` 显示「感知降级…跳过规划」，
+  `REJECT` 显示「安全拒绝」，其它为「当前无可展示路线」。
+- 删除运行数据集 `data/perception/citystreet-display/`（3 个文件）：
+  - 默认 `GET /api/v1/perception/displays` 返回 `200 {"displays":[]}`；
+  - `GET /api/v1/perception/displays/citystreet-display` 返回 `404 DISPLAY_NOT_FOUND`，不是 500；
+  - 同一份字节仅保留在 `backend/tests/fixtures/perception/citystreet-display/` 作为
+    既有后端契约测试的测试夹具，生产默认数据根不再包含该包；
+  - `/replay` 面板在包缺失时明确显示「不可用」，不回退到合成数据；`/legacy` 不白屏。
+- 实测（本机，2026-11-22；独立 `DATA_ROOT` + 临时状态）：
+  - 初始：`DEGRADED`，0 条观测；
+  - 只铺底：`NORMAL`，44 条观测，`feasible`，84 条路线，`valid=true`；
+  - 铺底 + 加压 `R_GATE_01_PLAZA` 85%＝5,738 人：`NORMAL`，44 条观测，
+    `feasible`，94 条路线，`valid=true`；密度变化确实改变了路线数；
+  - 浏览器 `/live` 散场时段：标注卡 `validated，94 条路线`，结果行
+    `③ 结果：四态 NORMAL · 路线 94 条`，可见绿色实线；
+  - 浏览器 `/legacy`：正文 18,939 字符，无 `pageerror`；
+  - 浏览器 `/replay`：展示包缺失时面板显示不可用。
+- 验证（本机，2026-11-22）：后端 **347/347**、前端 **47/47**（新增 3 个注入回归、
+  3 个地图文案、2 个数据源卡用例）；前端与后端 `npm run build` 通过。
+
+### 2026-11-22：恢复 CityStreet 展示包 · P3 感知算法验证（第十轮）
+
+- `data/perception/citystreet-display/` 三个文件已恢复；`citystreet_display.json` 1,609,905 B，
+  SHA-256 `91f9ed979930bae44e79d25ae521eddcaf6af38d94a782fa5b4b60043d8151b4`，
+  与 `PROVENANCE.json` 登记一致。`backend/tests/fixtures/` 中的测试夹具继续独立保留。
+- 新增 `frontend/src/pages/replay/PerceptionVerificationPanel.tsx/.css` 与
+  `perceptionBenchmark.ts`，位于 `/replay` 的 `.replay-layout` 之后、`replay-notice` 之前：
+  - 左列板端数字全部由 `PERCEPTION_BENCHMARK` 渲染：8 帧、P50 762 ms、P95 815 ms、
+    1.30 fps、250 ms/帧、13 区、37.85 MB / 20.48 MB、42 对、IoU 0.903、31 / 1 / 18；
+  - 中列复用 `PerceptionReplayPanel packageId="citystreet-display"`，未修改其播放、渲染、
+    统计逻辑；包缺失时由外层显示指定降级文案；
+  - 右列数据来源、数据性质、4 条已知误差、3 条「不得用于」与 PROVENANCE 语义一致；
+  - P2 现场总览未改动，`PerceptionSourceCard` 的「实时视频源」仍为「未接入」。
+- 实测（本机，2026-11-22）：
+  - `GET /api/v1/perception/displays` → 200，1 个包 `citystreet-display`；
+  - `GET /api/v1/perception/displays/citystreet-display` → 200，13 zones / 60 frames /
+    `license_status=UNVERIFIED` / `ground_truth_available=false`；
+  - `GET /api/v1/perception/displays/citystreet-display/frames?limit=240` → 200，60 帧、未截断；
+  - Playwright `/replay`：区块存在，标题与警示条原文渲染，回放面板挂载，点击播放帧号
+    2280 → 2283，无 pageerror。
+- 验证：后端 **347/347**、前端 **49/49**（新增 2 例 P3 验证）；前后端 `npm run build` 通过。
+- 边界：仍为公开数据集派生数据显示，无真值、许可 UNVERIFIED、近似配准；
+  不得表述为汉口江滩实时画面、真实测绘或人数准确率。
+
+### 2026-11-27：P1/P2 大幅减负 · 修复矩阵人数与闸口建议两个 bug（第十三轮）
+
+- P1 `/plan`（纯前端）：
+  - 删除左侧 4 个 `plan-scenario` 勾选区块（正常基线 / 闸口失效 / 区域封控 / 逆流管制）
+    与「生成预案」按钮，连带清理 `selectedExits` / `selectedRegions` / `expanded` /
+    `busy` / `runSelected` / `buildScenarioName` 与 `exitGroups` 依赖；
+  - 左列只保留：预计人数（含回显）、推演时限、情景来源静态说明（「8 个固定情景」）、
+    `.plan-data-note`、`.plan-capacity-note`（两个一键按钮保留）；
+  - 面板标题改为「活动参数」，右上角显示「预计 N 人 · H 分钟」；
+  - 中间列顺序：决策优先级（单行折叠）→ 基线方案地图 → 8 情景矩阵；
+  - 地图改读矩阵固定第 0 行「全部正常（当前基线）」结果，未运行完成时显示
+    「等待矩阵首次运行」；右侧推演结论同步改为该行结果；
+  - 删除 `PlanStressTest.tsx/.css` 与相关 state / `runStress`，矩阵重算 useEffect 保留。
+- Bug A（矩阵不跟随人数）：矩阵副标题人数直接取当次渲染的 `estimatedPersonsValue`，
+  人数/时限变化经 500ms debounce 触发全矩阵重算；左侧勾选删除后不再产生
+  「勾选会改变矩阵」的误读。
+- Bug B（建议像用户自己关的闸口）：`buildConsolidatedAdvice` 在情景自带
+  `disabled_exits` 非空时追加注脚「（注：该闸口由本情景「X」关闭，非左侧勾选）」，
+  矩阵展开建议新增「综合措施顺序」区块展示 `actions`（含该注脚）。
+  仅新增注脚，不改原有出口/通道/时限/区域建议逻辑。
+- P2 `/live`（纯前端）：
+  - 删除 `StaffContract`（值守与指令字段重复卡）、`DroneFeed`、`UavMissionCard`
+    调用、函数/组件与 CSS；`staff` state 与 `mvpApi.staff()` 保留（`DutyTable` 仍用）；
+  - 进场中列改为 `PerceptionSourceCard`，散场中列仅保留疏散路线图；
+  - `PerceptionSourceCard` 删除「实时视频源 未接入」「无人机回传」两行，保留
+    「无人机 N 架可用 · 事件驱动 · 无在执行航次」、当前数据来源、最近有效观测与
+    `POST /api/v1/safety/observations` 接入端点；「路线是否依赖视频 → 否」保留；
+  - 删除英文 kicker（PERCEPTION SOURCE / THRESHOLD EVENTS / UAV MISSION /
+    STAFF CONTRACT / 与 h2 重复的 `occ-kicker`），中文 h2 全部保留。
+- 验证（本机，2026-11-27）：前端 `npm test` **61/61**、`npm run build` 通过；
+  后端未改动（`git status` 中 backend 差异为此前轮次）。`POST /api/v1/safety/plan/simulate`
+  「中段全失效」30,000 → `NORMAL` / 119 条路线，130,000 → `REJECT` / `unresolved_demand`。
+- 边界：本轮只做前端删减与文案修正，未新增任何能力；地图仅代表矩阵基线行推演，
+  不代表现场已发布方案；无浏览器自动化，按钮级点击路径仍为人工 / 手工核验范围。
+
+### 2026-11-27：接入三阳广场仿真数据包 · 新增 `/sanyang`（第十四轮）
+
+- 数据入仓：`data/sanyang/` 共 12 个文件、**2,251,335 字节（2.15 MiB）**：
+  `map/hankou_full_4tier_wgs84.geojson`（535 feature）/ `map/sanyang_cameras_v1.json`
+  （28 机位，含 `fov_polygon_wgs84`）/ `map/teammate_gate_alignment.json`（G01–G14）/
+  `crowd-sim/summary.json` / `crowd-sim/region_state_batch.schema.json` /
+  `crowd-sim/samples/*`（60 条 5s 批次 jsonl + 5 个 CSV 样例）/ `PROVENANCE.md`。
+- 后端只新增 `backend/src/api/v1/sanyang.ts`（只读 5 接口）并在 `app.ts` 挂载
+  `/api/v1/sanyang`；**未改 `services/**`、未改 `data/scenarios/hankou-mvp.json`**：
+  - `/summary`、`/cameras`、`/gates` 原样返回；
+  - `/map` 原样返回 535 feature，`?simplify=1` 只返回 9 个面状要素；
+  - `/batches?from&limit` 分页（默认 60，上限 200），越界返回空数组 + `next_from:null`；
+  - 文件缺失 → `404 SANYANG_DATA_MISSING`（含 `data/sanyang/...` 路径提示），无假数据兜底；
+  - 路径通过 `config/paths.ts` 的 `resolveDataPath('sanyang', ...)` 解析，支持 `DATA_ROOT`。
+- 前端新增 `services/sanyangApi.ts`、`pages/sanyang/{SanyangPage,useSanyangData}` 与
+  4 个组件（`SanyangMap` / `DayCurvePanel` / `SamplePlaybackPanel` / `RegionTable`）；
+  `App.tsx` 加 `/sanyang` 路由，`TopBar` 在「现场总览」与「决策回放」之间加「三阳广场」。
+  **未修改** `safetyApi.ts` / `mvpApi.ts` / `perceptionApi.ts`，未引入图表/地图库。
+- 页面事实：
+  - 顶部警示条原文照抄（合成模拟、seed 20261115、28 台机位均为虚拟、UAV-01 未接真机、指向 PROVENANCE.md）；
+  - 左列 6 个数字为 `summary.metrics`（73,005 / 1,203 / 82 / 4,923(15:52) / 8,083(20:12) / 4,566,516）；
+    曲线为 4 个关键点连接 + 2 个 1Hz 窗口阴影带，明确标注「不是逐 5 秒采样」；
+    07:06 / 12:15 由生成脚本节律参数反推（summary 未记录），0/24 点端点用 00:00–00:04 样例均值；
+  - 中列纯 SVG 渲染 535 feature 中的面/线/点要素（含 248 中心线 / 82 图边 / 32 台阶 / 14 坡道 /
+    40 封闭交叉 / 14 闸口标签 / 28 机位 FOV / UAV-01 菱形标记），无第三方地图库；
+  - 分区热力：底图 geojson **无 `zone_id`**（已实测），按规则降级到右列 12 分区表按密度上色，
+    地图不绘制推测多边形，并在图下显式说明；
+  - 右列回放面板按 0.5s 前进 5s 窗口，含「17,280 窗口中 60 个 / 覆盖率 0.35% / 凌晨低谷」警示；
+    12 分区表按 `density_persons_m2` 降序，四档色阶与 `OccupancyGrid` 一致，
+    `observation_status=synthetic_ground_truth` 以 warn 小字展示，Z12 标高 provenance 保留。
+- 验证（本机，2026-11-27）：
+  - 后端 `npm run build` 0 error；`npm test` **358/358**（新增 8 例 sanyang 契约测试）；
+  - 前端 `npm run build` 0 error；`npm test` **81/81**（新增 20 例三阳渲染 / 只读页测试，
+    含 SanyangMap / DayCurvePanel / RegionTable / SamplePlaybackPanel 与页面集成）；
+  - HTTP 实测（8010）：`summary` 200 / `cameras` 200 & 28 台 / `gates` 200 & 14 座 /
+    `map` 200 & 535 feature（simplify 9）/ `batches?limit=60` 200 & 60 条（00:00:00→00:04:55）；
+  - Playwright（1440 / 1500 / 1280 / 1024 视口）：页面无 console error、无失败请求；
+    文档级无横向溢出（1024 下仅分区表在自身滚动容器内横向滚动，脚注已说明）；
+    DOM 实测 14 个闸口标签（G01 江汉门 … G14 黄浦门）、28 个 FOV、UAV 标记 1 个、
+    曲线关键点 4 个 / 窗口带 2 个、分区表 12 行；点击「播放」后批次 #1 → #4。
+- 边界：本页是**独立演示场景**（12 分区 / 14 闸口 / 28 机位），编号与口径不同于主基线
+  （44 区域 / 11 出口 / 78 走廊），不参与安全判定、规划、校验或工单；
+  全天原始大表（约 3.5 GB）未随仓库分发，60 条样例仅覆盖 0.35% 且为凌晨低谷；
+  全部数据为合成模拟，不得表述为真实场馆测绘或实际客流。
+
+### 2026-11-27：区域按「原因」染色 + 阈值面板三分组 + 活动进行只看 33 区域（第十六轮）
+
+- 新增纯前端派生函数 `deriveZoneAlert`（`commandCenterUtils.ts`），严格优先级：
+  无有效观测 → `none` → 占用率 ≥85% → `capacity_critical` → ≥75% → `capacity_high`
+  → 密度 ≥0.5 人/㎡ → `density_threshold` → `no_local_exit` / `area_not_measured` /
+  `untrusted` → `structural_only` → `none`。阈值与 0.5 人/㎡ 的密度门限是**展示用**常量，
+  不是后端安全阈值。
+- 关键原因：后端 `risk.level` 是「密度 + 结构性风险」混合判定（真实数据里
+  `R_S01_L1_CREST` 密度 0.04 却是 `high`，原因是 `no_local_exit`），直接拿来染色会把
+  「没有本地出口」误读成「人多」。因此地图颜色一律由观测 / 容量 / 识别出的结构信号派生，
+  `structural_only` **只写面板文字、不染色**，每一圈彩色边框都能回指面板里的一条原因。
+- 新增 `ZoneAlertOverlay`（独立叠层 SVG，`pointer-events:none`、`aria-hidden`）：
+  不改 `NetworkMap.tsx`，viewBox 复刻 `NetworkMap` 的 `max(right/bottom) + 40` 外框，
+  与主地图共享 `zoom` / `center`。实测（Playwright，1600×1050）主地图与覆盖层
+  `viewBox = 0 0 2380 575`，`boundingBox` 完全一致；`/legacy` 指挥大屏同理。
+- 阈值面板 `ThresholdCard` 拆成三组：① 容量告急（≥75%，行内标「容量告急 / 容量偏高」，
+  按占用率降序，前 4 条 + 展开）② 密度超阈（≥0.5 人/㎡）③ 结构性风险（默认折叠，
+  可展开）。每行显示「高风险原因：占用率 267%（18,000 / 6,750 人）」或
+  「密度 0.62 人/㎡ 超过阈值 0.5 人/㎡」，并新增 `onLocate`（地图定位）按钮。
+- 图例：`MapLegend` 8 → 11 项，补「容量告急 ≥85% / 快满 75–85% / 密度超阈 ≥0.5 人/㎡」
+  与「结构性风险不染色」说明；`Panels.Legend`（指挥大屏）同步三条色块。
+- `/live` 活动进行段只展示 33 个非闸口区域（`excludeGatePlazaRegions`，`_PLAZA` 后缀
+  为闸口广场）；占用表表头加 `scopeNote`「仅 33 个非闸口区域」，页面加范围说明。
+  闸口广场仍保留在进场 / 散场段与全场馆 KPI（容量合计、建议疏散区域）里，
+  避免把闸口的人从总数里抹掉；散场路线图仍按 44 区域规划。
+- 验证（本机，2026-11-27）：
+  - 前端 `npm test` **105/105**（新增 `deriveZoneAlert` 13 例、`ZoneAlertOverlay` 3 例、
+    阈值三分组 5 例、占用表 `scopeNote` 2 例、指挥大屏覆盖层对齐 1 例）；
+    `npm run build` 0 error；
+  - 后端未改动（`git status` 中 backend 差异为此前轮次）：`npm test` **358/358**；
+    `npm run demo` A/B/C 三场景最终状态与 `expected_state` 一致；
+  - Playwright 实测：`/live` 活动进行 33 张占用卡 + 3 个分组 + 表头范围说明；
+    散场图例展开 11 项并含结构性说明；`/legacy` 覆盖层 1 个、viewBox 相同、3 个色块；
+    无 console error / page error。
+- 边界：染色是**展示层推断**，不是校验器结论，也不改变四态；`DEGRADED` 或观测过期时
+  不染色（未知一律不可用）。结构性风险数量可能很大（本轮实测 33 个区域都带
+  `no_local_exit`），因此默认折叠，且不参与地图颜色。演示注入的观测仍为
+  `source=simulation`，不代表现场测量。
+
+### 为什么疏散路线不能画在三阳广场实景地图上（第十七轮）
+
+三阳广场数据包（`data/sanyang/map/hankou_full_4tier_wgs84.geojson` +
+`teammate_gate_alignment.json` + `sanyang_cameras_v1.json`）提供的是 **WGS84 经纬度**路网，
+而现有疏散规划使用 **米制局部坐标**（44 区域 / 78 走廊 / 11 出口，`geometry: {x, y, width, height}`，
+实测范围 x 0–2340 / y 55–535）。两套坐标系之间**没有任何配准关系**。
+
+| 项 | 现有 safety 基线 | 三阳数据包 |
+| --- | --- | --- |
+| 坐标系 | 米制局部坐标（无地理原点） | WGS84 经纬度 |
+| 区域 | 44 个 `R_*`（`R_GATE_01_PLAZA` / `R_S01_L1_CREST` …） | 12 个 `Z*`（`Z01_G09_GATE` / `Z05_CHRYSANTHEMUM_MAIN` …） |
+| 出口 | 11 个（`GATE_01_G01` … `GATE_11_G11`） | 14 个闸口（`G01`–`G14`） |
+| 走廊 | 78 条（`corridor_id` 编号） | 248 条 `flat_corridor_centerline` |
+
+规划结果 `plan.routes[].steps[].corridor_id` 指向的是现有 78 条走廊；geojson 里的
+`flat_corridor_centerline` 是另一套编号（248 条）。要把路线画到 geojson 上，必须先建立
+「44 个区域 / 78 条走廊 → 经纬度」的配准表，**而这份对应表不存在**，也无法从现有数据推导。
+`SANYANG_DATA_PACKAGE_BRIEF.md` 第 7 节同样明确：两者编号与口径不同，接入时作为
+回放/演示数据源，**不得覆盖现有 safety 基线与现有观测契约**。
+
+另一个更朴素的原因是「地图范围与数据范围不一致」：`hankou_full_4tier_wgs84.geojson`
+覆盖汉口江滩**全段**（约 2.1km × 3.3km），而 28 台机位只分布在
+lon 114.300033–114.304922 / lat 30.592645–30.598279（约 470m × 640m）的核心段；
+535 个 feature 中只有 223 个与三阳全段 bbox 相交、166 个与核心段 bbox 相交；其中会被绘制的 425 个要素里，核心段视口内仅 143 个、三阳全段视口内 180 个，其余分布在上游与下游段，另有 110 个点节点 / 闸口标记等辅助要素本来就不进 SVG。
+整幅渲染会让人误以为"整条江滩都有数据"。
+
+因此本轮（第十七轮）只做两件低风险的事：
+
+1. `/sanyang` 地图默认聚焦 **三阳核心段**（`frontend/src/pages/sanyang/sanyangBounds.ts`
+   的 `SANYANG_CORE_BOUNDS`），可切换 **三阳全段**（`SANYANG_FULL_BOUNDS`）；
+   视口外要素按 `data-in-view="false"` 灰化（opacity .15），左下角 160×80 缩略条
+   用汉口全段轮廓标出当前视口位置与「全段 2.1km × 3.3km」。
+2. 主系统（`/legacy`、`/`、`/plan`、`/live`）的拓扑网**不做任何替换或叠加**：
+   现有 44 区域的外包络本身就构成江滩条带形状，从 geojson 叠加轮廓带来的信息量接近零，
+   却要引入一套坐标换算和许可不明的地图数据。
+
+结论：三阳数据包仅作为**独立演示场景**（`/sanyang`）使用，不参与疏散规划，也不替换主系统地图。
+若要合并，需先建立两套编号的地理配准表（测绘 + 摄像机内外参 + 现场标定），属于后续工作，
+届时须按 `docs/LIMITATIONS.md` 的验证等级要求单独记录，不得把本轮的合成演示表述为真实场馆测绘。
+
+### 2026-11-27：仓库清理 · 三阳地图聚焦核心段 · P1 恢复闸口/区域勾选（第十七轮）
+
+- 仓库清理（最先执行，避免 36.88 MB 大文件进入历史）：
+  - `git rm -r --cached gpt-6` 把上游原包移出暂存区（磁盘文件保留，答辩仍可打开回放 HTML）；
+  - `.gitignore` 追加 `gpt-6/`（原包含 19.3 MB webm / 7.2 MB html / 4.8 MB png 与重复的 UTM 版 geojson）；
+  - `data/sanyang/` 12 个精简文件入库，合计 2,251,776 字节（约 2.15 MB）；
+  - 未执行 `git add -A`；本轮未 commit、未 push。
+- `/sanyang` 改为「默认核心段 + 可切全段 + 全段缩略定位条」：
+  - 新增 `frontend/src/pages/sanyang/sanyangBounds.ts`：`SANYANG_CORE_BOUNDS`
+    （lon 114.2990–114.3060 / lat 30.5920–30.5990，28 机位与 12 分区所在）、
+    `SANYANG_FULL_BOUNDS`（含 G07 一元门 → G12 长春门）、`HANKOU_FULL_BOUNDS`（原 geojson 全段）；
+  - `makeProjection` 以范围中心纬度做 cos 校正的等距投影，`canvasHeight` / `canvasWidth`
+    按范围宽高比推算画布，底图不被拉伸；实测核心段 viewBox `0 0 640 744`、全段 `0 0 640 1137`；
+  - 视口外要素仍渲染但标 `data-in-view="false"`（CSS opacity .15），保留「外面还有」的上下文；
+    视口内计数只统计真正绘制的要素：核心段 **143 / 425**、全段 **180 / 425**
+    （535 个 feature 里 110 个是 graph_node / 闸口标记等辅助要素，本来就不进 SVG）；
+  - header 新增「核心段 / 全段」两个 `aria-pressed` 按钮，默认核心段；
+  - 左下角新增 160×80 全段定位缩略条：43 个面状要素轮廓 + 当前视口框
+    （核心段 16.24×18.87、全段 19.72×35.03 缩略坐标），标注「全段 2.1km × 3.3km / 当前视图：…」；
+  - 页面副标题说明「底图是江滩全段，28 台机位只占约 470m × 640m 核心段」。
+- P1 恢复「闸口失效 / 局部区域封控」勾选（默认折叠、**不恢复**「生成预案」按钮）：
+  - `expanded` 初始 `null`，展开后按当前场景列出 11 个出口（带 `status`）与 44 个区域；
+  - 勾选变化 500 ms 防抖后自动 `POST /api/v1/safety/plan/simulate`，请求带
+    `disabled_exits` / `closed_regions` / `horizon_minutes` / `estimated_persons` 与
+    `scenario_name = 手工勾选：…`；用 `simulationSeq` 丢弃过期响应；
+  - 未勾选时地图回落到矩阵第一行；勾选情景结果只在**地图**展示，标题改「勾选情景方案」
+    并标注「… · 只读推演结果，未经审批」；右侧「推演结论」仍只报基线行；
+  - 恢复 `.plan-scenario` / `.plan-check` / `.plan-options` / `.plan-option-grid` 等样式。
+- `docs/PROJECT_STATUS.md` 追加「为什么疏散路线不能画在三阳广场实景地图上」（见上一节）。
+- 红线遵守：未改 `backend/**`、未改 `data/scenarios/hankou-mvp.json`、未改 `NetworkMap.tsx` 的 JSX、
+  未用 geojson 替换拓扑网、未恢复「生成预案」按钮、未让勾选区默认展开、未新增颜色变量、未删除测试文件。
+- 验证（本机，2026-11-27）：
+  - 前端 `npx tsc --noEmit` 0 error；`npm test` **114/114**（18 个文件；本轮新增
+    三阳地图范围 / 视图切换 / 缩略条 3 例与预案勾选区 5 例）；`npm run build` 0 error；
+  - Playwright（1600×1050，vite 5173 + backend 8010 `/health`=200）：`/sanyang` 默认核心段
+    `viewBox 0 0 640 744`、视口内 143、缩略条 43 个轮廓 + 视口框；切全段后
+    `viewBox 0 0 640 1137`、视口内 180；两处标签文案正确；
+  - Playwright `/plan`：默认 0 个选项、2 个「已选 0 个 · 展开」、无「生成预案」按钮；展开后 11 个出口；
+    勾选 2 个闸口 → `data-source=selection`、标题「勾选情景方案」、来源
+    「手工勾选：闸口失效 2 个 · 只读推演结果，未经审批」（后端实时返回 136 条已校验路线）；
+    「清空」后回落 `baseline`；全程无 console error / page error；
+  - 后端未改动，本轮未重跑后端用例；`git status` 中的 backend 差异为此前轮次。
+- 边界：三阳地图是**合成演示**（seed 20261115），灰化与漂移只影响观感，不改变任何安全判定；
+  P1 勾选触发的仍是只读推演，不写入运行状态、不代表已审批或可执行；
+  四态与 `stale` / `DEGRADED` 结论不受本改动影响。
+
+### 2026-11-27：恢复「生成预案」按钮 · 三阳回放可感知（第十八轮）
+
+用户实测反馈两个体验缺陷：① `/plan` 勾选闸口后只有地图静默变化，左侧参数面板没有
+「正在推演 / 已完成」反馈；② `/sanyang` 点播放看不出变化——样例只有 60 条
+（00:00:00 → 00:04:55，全园 25–29 人），12 个分区里同时有人活动的最多 8 个，
+且有 1 个分区（`Z11_TIER2_SOUTH_PLAZA`）60 条全程 0 人。这是**数据限制**，不是播放 bug，
+但可以用速度与视觉提示让它「可感知」。
+
+- `/plan` 恢复显式「生成预案」按钮（第十七轮的 500 ms 防抖自动重算**保留**）：
+  - 参数面板底部新增 `.plan-run-bar`：`.plan-run` 按钮 + `.plan-run-feedback`（`aria-live`，ok / warn / error 三态配色）；
+  - `runSelected()` 走同一个只读接口 `POST /api/v1/safety/plan/simulate`，反馈文案
+    「已生成：四态 X · 方案 a/b · 路线 n 条 · 耗时 t 毫秒」；四态 REJECT 记 warn，请求失败记 error；
+  - 未勾选任何闸口 / 区域时点按钮只给 warn 提示（不发请求、不报错、不影响基线行）；
+  - 自动重算只写 `simulation`（地图数据），**不碰** `runFeedback`：实测勾第 3 个闸口触发重算后反馈保留；
+  - 参数面板右上角追加勾选摘要：`预计 30,000 人 · 20 分钟 · 已勾选 2 个闸口`，未勾选时 `· 未勾选任何情景`。
+- `/sanyang` 回放可感知化（数据与接口未改，只改播放与呈现）：
+  - 播放间隔 500 ms → **200 ms**（1×）；新增 `播放速度` 选择 0.5× / 1× / 2×（400 / 200 / 100 ms 每批，默认 1×）；
+  - 12 分区表：当前批次 `inflow_count > 0 || outflow_count > 0` 的行标 `data-changing="true"`
+    （左侧 inset 2 px 强调色边 + 5% 淡底），并在「进/出」列显示 `↑进 ↓出`；无流量仍写 `进/出`；
+  - 「全园在园人数」下方新增 `（当前批次 00:00:00 · 全园 25 人 · 活跃分区 4 / 12）`，
+    活跃分区 = 人数 > 0 或 有进出流量（只看当前批次，不推断）；
+  - 警示条后追加「凌晨低谷说明」：人数区间、同时有人活动的分区上限、全程 0 人的分区数
+    **全部由批次本身统计**；两个高峰（15:52 / 4,923 人、20:12 / 8,083 人）来自后端
+    `summary.metrics`（`SanyangPage` 以 `peaks` 传入），summary 缺失时只指向全天曲线、不写死数字；
+  - 分区人数点位：`summary.json.zones` 只有面积、没有中心坐标，geojson 535 个要素**没有** `zone_id`，
+    按「无分区多边形则不画点位」不绘制，并把降级说明写进地图脚注与组件注释（不做推测定位）。
+- 红线遵守：未改 `backend/**`、`data/sanyang/**`、`frontend/src/services/**`；未伪造人数 / 流量；
+  未删第十七轮的防抖自动重算；未换浅色主题、未新增颜色变量；未删除任何测试文件。
+- 验证（本机，2026-11-27；vite 5173 + backend 8010）：
+  - 前端 `npx tsc --noEmit` 0 error；`npm test` **122/122**（18 个文件，本轮新增 8 例：
+    预案按钮 / 反馈 / 未勾选 warn 3 例、回放速度 / 活跃分区 / ↑↓ 标记 / 峰值与降级 5 例）；
+    `npm run build` 0 error；
+  - Playwright `/plan`（1600×1000）：勾 2 个闸口 → 点「生成预案」→
+    `已生成：四态 NORMAL · 方案 30000/30000 · 路线 136 条 · 耗时 19 毫秒`（`data-state=ok`），
+    地图标题「勾选情景方案」；未勾选时点按钮 → `data-state=warn` 提示，无 console / page error；
+  - Playwright `/sanyang`：1× 播完 60 条 **12.2 秒**（1/60 → 60/60）；活跃分区抽样
+    4/12（00:00:00）、6/12（00:01:40）、8/12（00:03:20）、6/12（00:04:55）；
+    首批有 ↑↓ 标记的分区为 Z01_G09_GATE / Z02_G08_GATE / Z03_G07_GATE / Z08_GREENWAY_CORRIDOR；
+    凌晨低谷说明实际渲染为「全园 25–29 人 · 最多 8 / 12 个分区同时有人 · 1 个分区全程 0 人 …
+    菊花会 15:52 峰值 4,923 人 / 晚高峰 20:12 峰值 8,083 人」，无 console / page error；
+  - 临时核验脚本 `frontend/e2e/tmp-check-18.mjs`、`tmp-check-18b.mjs` 已删除，
+    `frontend/e2e` 只剩 `smoke.mjs` 与 `capture-submission.mjs`。
+- 边界：按钮反馈与自动重算都是只读推演，不写运行状态、不发布方案、不代表已审批；
+  回放高亮与「活跃分区」只反映合成样例（seed 20261115）的 5 s 窗口统计，不是真实检测精度；
+  1× = 200 ms 是把 5 s 窗口压缩播放，仍不代表全天客流水平。本轮未 commit、未 push。
+
+### 2026-11-29：注入演示改为 5 档梯度（第二十轮）
+
+用户反馈：三档注入「不够有说服力，因为都过于极端」——A 无拥堵、C 全拥堵、B 只一个密度过大。
+本轮把演示改成 5 档连续梯度，覆盖「常态 → 压力上升 → 系统重分配 → 突破极限 → 极端崩溃」。
+纯前端改动，未触碰后端。
+
+- `frontend/src/pages/live/demoPresets.ts` 改为 5 档（数值沿用本轮后端 `SafetyDecisionService`
+  实测表，未自行推算），字段改为 `level` + `expected.approxPersons / approxRoutes / validationPass / routeDisplay`：
+
+  | 档 | 加压对象 | 占用率 | 四态 | 人数 | 路线 | 校验 | 地图 |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | A 常态 | 只铺底 | — | NORMAL | 22,100 | 84 | 通过 | 绿色实线 |
+  | B 轻微聚集 | 中段 5 个滩顶 | 15% | NORMAL | 43,120 | 133 | 通过 | 绿色实线 |
+  | C 局部高危（主线） | 中段 5 个滩顶 | 25% | NORMAL | 60,800 | 204 | 通过 | 绿色实线 |
+  | D 容量告急 | 中段 5 个滩顶 | 40% | REJECT | 87,320 | 185（候选） | 未通过 | 黄橙虚线 |
+  | E 全域过载 | 全部 44 个区域 | 80% | REJECT | 448,640 | 195（候选） | 未通过 | 黄橙虚线 |
+
+  `ALL_REGION_IDS` 恰为 44 个（11 闸口广场 + 11 滩顶 + 11 耐水生态带 + 11 亲水步道），由单元测试
+  断言长度与唯一性；`MID_CREST = R_S04~R_S08 _L1_CREST`。**25% 仍是「仍可通过校验」的上界，26% 即 REJECT**。
+- `DemoInjectButton` 面板改造（`frontend/src/pages/live/components/DemoInjectButton.tsx` + `.css`）：
+  - 档位选择从下拉改为 5 个可点击强度档块，每块 5 段强度条按 `level` 填充，
+    颜色 0–2 绿 / 3 黄 / 4 红（`data-level` 驱动，未新增颜色变量）；选中档 `aria-pressed` + 强调色描边；
+  - C 档带 `.demo-preset-key`「主线」徽章；选中档下方显示 `description` 与一行式
+    「预期：四态 · 约 N 人 · N 条路线 · 校验… · 绿色实线/黄色候选线」（由 `expectedText()` 单行拼接，
+    避免 JSX 断行吃掉空格）；
+  - 动作区：`[按此档注入]`（走 reset → 铺底 → 加压 三步串行）/ `[恢复基线（A 档）]` / `[清除全部观测]`；
+  - 「实测结果」改为四行对照表（四态 / 人数 / 路线 / 校验），逐行 ✓ 或 ⚠，整行不符标黄，
+    并附「⚠ 与预期不同（可能因观测过期或区域 ID 不匹配）」；路线数按 `expected.routeDisplay`
+    取 `plan.routes` 或 `candidate_plan.routes`（不再按四态猜）；
+  - 自定义加压保留为独立区块「自定义加压（在 A 档基础上）」：目标区域 / 目标占用率 / `[应用自定义]`，
+    下拉不再切换档位、也不清除已有的档位对照结果；
+  - 「保持新鲜（每 45 秒重放）」「清除全部观测」与三步流程说明保留。
+- 红线遵守：未改 `backend/**`、`frontend/src/services/**`；预期数值全部来自实测表；未删除
+  reset → 铺底 → 加压串行逻辑与 `comparePreset` 对照功能；未把深色主题改成浅色、未新增颜色变量；
+  未删除任何测试文件。
+- 与指令的差异（3 条，均已实测确认合理）：
+  1. C 档 label 写为 `C · 局部高危`（不带「（主线）」），主线改用徽章呈现，避免同时出现两次「主线」；
+  2. `RATES` 保留 `[10, 15, 20, 25, 30, 40, 50, 70, 80, 85, 100]`——E 档 80% 必须存在于下拉，
+     否则 `select` 会静默回落到 10%（本轮在单测里实测到该现象后才补回 80）；
+  3. `ALL_REGION_IDS` 导出以便单元测试断言 44 个；对照表「路线」行保留「（候选，未发布）」、
+     「校验」行保留硬违规代码（`未通过 · unresolved_demand`），便于审计；
+  4. E 档 `description` 未沿用「标记 44 个区域为容量告急」——按前端四档口径
+     （`occupancyRiskLevel`：≥ 0.85 才是 `critical`），80% 占用率属于「高风险 / watch–high」，
+     因此改为「系统拒绝发布（REJECT），并给出 195 条候选方案供比较」，避免与风险分级定义冲突。
+- 验证（本机，2026-11-29；vite 5173 + backend 8010）：
+  - 前端 `npx tsc --noEmit` 0 error；`npm test` **127/127**（19 个文件；本轮新增 5 例：
+    `demoPresets` 结构 4 例 + E 档「一次加压 44 个区域」1 例，`DemoInjectButton` 由 7 例扩为 8 例）；
+    `npm run build` 0 error；后端 `npm test` **358/358** 未受影响；
+  - Playwright `/live` 真点 5 档（逐档读取对照表与 `/status`），**全部 `data-match=true`、4/4 行 ✓、
+    无 console / page error**：
+    A `NORMAL` 22,100 / 84 条已校验 / 校验通过 / 地图 `validated`；
+    B `NORMAL` 43,120 / 133 条 / 通过 / `validated`；
+    C `NORMAL` 60,800 / 204 条 / 通过 / `validated`；
+    D `REJECT` 87,320 / 185 条候选 / 未通过（1 条 hard 违规）/ `candidate`；
+    E `REJECT` 448,640 / 195 条候选 / 未通过（1 条 hard 违规）/ `candidate`；
+  - 收尾点「恢复基线（A 档）」回到 `NORMAL` / 84 条，未把演示留在过载档；
+  - 布局实测：档块宽 87 px，初版 C 档标签横向溢出 19 px，改为可换行标签后 5 块 `scrollOverflow = 0`；
+  - 临时脚本 `frontend/e2e/tmp-check-20.mjs`、`tmp-shot-20.mjs` 已删除，
+    `frontend/e2e` 只剩 `smoke.mjs` 与 `capture-submission.mjs`。
+- 边界：注入数据仍为 `source=simulation`；5 档数值只证明「本机 44 区域合成场景」下规划与校验的行为
+  差异，不代表真实客流分布；D/E 档是「系统拒绝发布 + 给出候选方案供比较」，不是已完成疏散或已审批方案；
+  「主线」只是答辩讲解顺序，不是安全结论。本轮未 commit、未 push。
+
+### 2026-11-29：修复「残留已确认事件污染演示」（第二十一轮）
+
+根因：`POST /observations/reset`（第十二轮）只清观测、不清事件。后端内存里遗留的一条已确认事件
+（`corridor_closure` 关闭 G01 江汉门 / 洞庭门等出口）会持续缩小有效路网，使每次注入都落在
+`REROUTE` / `REJECT`：A 档基线变 `REROUTE`、C 档（答辩主线）直接 `REJECT`，看起来像「注入没生效」。
+
+- 后端（只改 API 层，`backend/src/services/**` 一行未动）：
+  - `backend/src/api/v1/safety.ts` 新增 `POST /api/v1/safety/incidents/clear`（带 `writeGuard`）：
+    记录清除前条数 → `getIncidentStore().clear()` → `recompute(actor, 'incident.clear')`，
+    返回 `cleared / active_after / state / trace_id / reason`，并写一条 `incident.clear` 审计条目；
+  - 新增 `backend/tests/safety/incidents-clear.test.ts`（3 例）：无鉴权 `401`；有事件时
+    `cleared >= 1` 且 `active_after === 0` 且 `/status` 的 `active_incident_ids` 为空；
+    清事件后**同一批观测**重算即回到 `NORMAL`（证明事件不再影响四态判定）。未改 `tests/helpers/**`。
+- 前端：
+  - `frontend/src/services/safetyApi.ts` 只追加 `clearIncidents()`（未改任何已有字段）；
+  - `DemoInjectButton` 注入改为四步串行：① 清事件 → ② 清观测 → ③ 铺底 → ④ 加压；
+    反馈追加「（已清除 N 条残留事件）」；「保持新鲜」仍走 `reset=false`，不清事件也不清观测，
+    避免每 45 秒抹掉操作员真实登记的事件；
+  - 面板顶部新增 `.demo-inject-incident-alert`：`status.state.active_incident_ids` 非空时提示
+    「⚠ 检测到 N 条活跃事件（事件描述 + ID），会影响四态判定与路线显示。点击「按此档注入」会自动清除（仅用于演示复位）」；
+    `LivePage` 把已有的 `liveStatus` 作为 `status` 传入，不额外发请求；
+  - `comparePreset` 路线容差改为 ±5%（最低 ±2 条）；人数仍 ±1%；**四态仍严格相等**，未放宽容差；
+  - 「清除全部观测」仍只清观测（不清事件），文案改为「清除只清空观测历史（不清事件）并重算…」。
+- 验证（本机，2026-11-29，vite 5173 + backend 8010，后端已重启以加载新路由）：
+  - 后端 `npm run build` 0 error；`npm test` **361/361**（新增 3 例）；
+    前端 `npm test` **129/129**（19 个文件；`DemoInjectButton` 8 → 10 例）；`npm run build` 0 error；
+    `npm run demo` 三场景 `NORMAL / REROUTE / REJECT` 全部符合 `expected_state`；`npm run demo:mvp` 三场景通过；
+  - 根因复现（API 层）：确认事件关闭 `GATE_01_G01` + `GATE_02_G02` 后铺底 →
+    `REROUTE` / 22,100 人 / 90 路 / 活跃事件 1 → 调 `clear`（`cleared=1, active_after=0`）→
+    同一批观测重算 → `NORMAL` / 84 路；
+  - 五档实测（**每档前都调** `/incidents/clear` + `/observations/reset`）：
+
+    | 档 | 四态 | 人数 | 路线 | 校验 | 显示 | 预期 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | A 常态 | NORMAL | 22,100 | 84 | 通过 | `validated` | 一致 |
+    | B 轻微 15% | NORMAL | 43,120 | 133 | 通过 | `validated` | 一致 |
+    | C 高危 25% | NORMAL | 60,800 | 204 | 通过 | `validated` | 一致 |
+    | D 告急 40% | REJECT | 87,320 | 185 | 未通过（`unresolved_demand`） | `candidate` | 一致 |
+    | E 过载 80% | REJECT | 448,640 | 195 | 未通过（`unresolved_demand`） | `candidate` | 一致 |
+
+  - Playwright `/live`：先造 1 条残留事件 → 面板顶部告警可见 → 点 C 档注入 → 对照表
+    `data-match=true`、4/4 ✓、反馈含「（已清除 1 条残留事件）」→ 告警随状态刷新消失 →
+    恢复 A 档回到 84 条；console / page error 均为 0；
+  - 临时脚本 `frontend/e2e/tmp-round21-check.mjs`、`tmp-round21-ui.mjs` 已删除。
+- 部署提示：后端 `dev` 脚本为 `tsx src/index.ts`（无 watch），新增路由必须重启后端；
+  本机 8010 已重启（内存中的残留事件随之清空），5173 前端未重启。
+- 边界（如实记录）：本轮按要求不动 `services/**`，因此 `clear` 不会递增 `constraintVersion`
+  （清事件=放宽约束）；清除后立即重算并写审计，但已有 MVP 工单不会因本次 `clear` 自动标记 `stale`。
+  演示复位场景可接受；**生产语义下清除单个事件应走 `POST /incidents/:id/resolve`（会递增约束版本）**。
+  `clear` 不伪造观测，也不改变「四态由观测可信度与独立校验决定」这条链路。
+
+### 2026-11-29：删除旧版前端遗留（第十九轮）
+
+用户反馈：顶部导航「注入演示数据⌄」下拉里的「推演 C」会把全场堆到 2,934,400 人 / 44 个区域 / `REJECT`，
+与 P2 页内五档注入（C 档 60,800 人 / 204 路 / `NORMAL`）完全不是一回事；旧菜单挡住新版入口，且 `/legacy` 仍在导航里。
+本轮只删旧版遗留，**未改后端、未改 `DemoInjectButton` 四步注入、未改五档参数**。
+
+- 删除（前端）：
+  - `/legacy` 路由与懒加载导入（`App.tsx`）、导航项「旧版」（`TopBar.tsx`）；
+  - 旧版大屏与面板：`CommandCenterPage.tsx`、`MvpPanels.tsx/.css`、`SimulationPanel.tsx/.css`、
+    `ThemeSettings.tsx/.css`、`components/Panels.tsx`，以及对应 2 个测试；
+  - `TopBar` 演示菜单：`mvpApi` 导入、`actionErrorMessage`、`demoOpen/busy` state、`run/reset`、
+    `sg-demo-wrap` 整块，以及 `TopBar.css` 的 `.sg-demo-*` 规则（含 560px 媒体查询内的那条）。
+- 保留（有引用，不能删）：
+  - `pages/command-center/CommandCenterPage.css`：`LivePage.tsx` / `PlanPage.tsx` / `ReplayPage.tsx`
+    直接 `import '../command-center/CommandCenterPage.css'`（跨页共用的地图/面板样式，1,422 行），删了会掉样式；
+  - `components/NetworkMap|MapLegend|MapLineAnnotations|ZoneAlertOverlay`、`commandCenterUtils.ts`、
+    `PerceptionReplayPanel.*` 及其测试；`DemoInjectButton.tsx`、`demoPresets.ts` 与五档参数；`mvpApi.ts`。
+- `mvpApi` 剩余使用位置（均为新页面正常功能，故保留该文件）：
+  `TopBar` 已不再引用；`LivePage`（`dashboard` / `staff` / 仿真控制）、`PlanPage`（`multiRegion`）、
+  `StaffPage`（`staffLogin` / `workOrders` / `accept` / `start` / `fail` / `complete`）、`AuditPage`、`DutyTable`（仅类型）。
+- 文档同步（只说事实，不追溯修改历史记录）：
+  - `README.md` 目录图改为 5 个新页面 + `command-center/components` 共用组件；
+  - `docs/MVP_ARCHITECTURE.md` 目录树标注旧大屏已删除、MVP 面板并入新页面；
+  - `docs/DEMO_SCRIPT_FRONTEND.md` 顶部加「界面基线已变更」告示：本文件仍指向已删除的「推演 A/B/C」「重置」
+    「界面配色」「系统仿真」，**尚未按新版重写**（列为待办，不能用旧分镜上台演示）；
+  - `submission/VERIFICATION.md`、`docs/SUBMISSION_PACKAGE.md`：`01/02/04/05-command-center*.png`
+    标注为旧版 `/legacy` 页面拍摄、仅作历史证据，重跑截图脚本时 `/` 会重定向到 `/plan`。
+- 验证（本机）：前端 `npm run build` 0 error；`npm test` **17 文件 / 119 用例全部通过**
+  （删掉 `CommandCenterPage.test.tsx`、`MvpPanels.test.tsx` 共 10 例，原 19 文件/129 例）；
+  `node frontend/e2e/smoke.mjs` 通过（登录 → `/plan` 加载 → 经代理读 `/safety/status`）。
+- 边界：删除的是前端旧版展示层，`backend/**` 一字未动；`POST /demo/:id/run` 等旧接口仍留在后端，
+  只是前端不再有入口，接口仍可被脚本调用。本轮未 commit、未 push。
+### 2026-11-27：地图着色改为占用率四级分档（第二十二轮）
+
+用户反馈：地图上「看不到颜色」或「只有红色」——旧分档只有 85% / 75% 两级，而五档演示的实际占用率是
+6% / 15% / 25% / 40% / 80%，5 档里只有 E 档（80% ≥75%）能着色；本场景 `area_provenance` 全部是
+`estimated`，`DEFAULT_DENSITY_THRESHOLD = 0.5`（人/㎡）几乎不触发，密度不能作为染色判据。
+本轮**纯前端**（`backend/**` 与 `frontend/src/services/**` 一字未动）。
+
+- 占用率阈值（`frontend/src/pages/command-center/commandCenterUtils.ts`）：
+  - 新增 `CAPACITY_ATTENTION_RATIO = 0.25`、`CAPACITY_ELEVATED_RATIO = 0.50`，
+    保留 `CAPACITY_HIGH_RATIO = 0.75`、`CAPACITY_CRITICAL_RATIO = 0.85`；
+  - `ZoneAlertKind` 由 5 种扩为 7 种，新增 `capacity_elevated` / `capacity_attention`；
+  - 判定顺序：无观测 → `none`；≥85% → `critical`；≥75% → `high`；≥50% → `elevated`；
+    ≥25% → `attention`；密度 ≥0.5 → `density_threshold`；结构性信号 → `structural_only`；其余 `none`。
+    **占用率优先于密度**（面积是估算值，密度不可靠）；`DEFAULT_DENSITY_THRESHOLD` 未下调；
+  - 四档 `reasons` 统一由 `capacityReason()` 生成，追加「已超过在留容量，需立即疏散 / 接近在留容量上限 /
+    超过半容量 / 已占四分之一容量」。
+- 视觉（`CommandCenterPage.css` 末尾追加，未改已有 `risk-*` 规则）：
+  四级可区分——`attention` 黄 `#f2c15c` 虚线 `5 4`（1.8px）→ `elevated` 橙 `#ff9b57` 虚线 `8 4`（2px）
+  → `high` 橙实线 2.5px → `critical` 红 `#ff2d3f` 实线 3px + 闪烁。结构性风险仍**不染色**。
+- 覆盖层 / 图例 / 面板：
+  - `ZoneAlertOverlay.tsx` 用 `classOf(kind)` 映射 5 种可染色 kind，`structural_only` / `none` 返回 `null` 不绘制；
+  - `MapLegend.tsx` 图元 11 → 13 类（新增「关注 25–50%」「上升 50–75%」），并新增折叠态最高等级摘要
+    `mapAlertBadgeText()`（如「• 5 个区域 ≥25%」）；`LivePage` / `PlanPage` 把已有的 `zoneAlerts` 传入，
+    不新增后端请求；
+  - `ThresholdCard.tsx` 容量组覆盖四档，组内先按档位（告急 → 偏高 → 上升 → 关注）再按占用率降序；
+    表头改为「需疏散 X · 高 Y · 上升 Z · 关注 W · 结构 V」；徽章新增 `data-level="elevated|attention"`。
+- 验证（本机，2026-11-27，vite 5173 + backend 8010）：
+  - 前端 `npm run build` 0 error（387ms）；`npm test` **17 文件 / 127 用例全部通过**（新增 8 例）：
+    `deriveZoneAlert` +5（25% 下界、49%/50% 边界、60% 中段、74%/75% 边界、占用率优先于密度）、
+    `ZoneAlertOverlay` +1（四级都绘制、结构/正常不绘制）、`MapLegend` +1（折叠摘要）、
+    `ThresholdCard` +1（四档排序与表头计数）；已有 6 个 `deriveZoneAlert` 用例与其余用例全部保留通过。
+    图例总数 11 → 13 与 ThresholdCard 空态文案随行为变更同步更新断言（未删除任何用例）。
+  - 五档实测（真实调用 `POST /incidents/clear` + `/observations/reset` + `/observations/simulate`*2，
+    每档重置后再统计；散场时段 / 全部 44 区域）：
+
+    | 档 | 四态 | 人数 | attention | elevated | high | critical | 密度 | 结构 | none | 地图有色框 |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | A 常态 | NORMAL | 22,100 | 0 | 0 | 0 | 0 | 0 | 44 | 0 | 0 |
+    | B 轻微 15% | NORMAL | 43,120 | 0 | 0 | 0 | 0 | 0 | 44 | 0 | 0 |
+    | C 高危 25% | NORMAL | 60,800 | 5 | 0 | 0 | 0 | 0 | 39 | 0 | **5** |
+    | D 告急 40% | REJECT | 87,320 | 5 | 0 | 0 | 0 | 0 | 39 | 0 | **5** |
+    | E 过载 80% | REJECT | 448,640 | 0 | 0 | 44 | 0 | 0 | 0 | 0 | **44** |
+
+  - Playwright（`/live`，`skyguard-time-segment=exit`）实测 DOM：
+    C 档 `rect.zone-capacity-attention` = **5**，计算样式 `stroke rgb(242, 193, 92)`、`fill rgba(242,193,92,0.14)`、
+    `stroke-dasharray 5px, 4px`、`1.8px`，折叠徽章「• 5 个区域 ≥25%」；D 档同样 5 个黄框；
+    E 档 44 个 `zone-capacity-high`；额外自定义 60% / 90% 加压分别得到 5 个 `zone-capacity-elevated` /
+    5 个 `zone-capacity-critical`，四档渲染全部可区分。console / page error 均为 0。
+  - 临时脚本 `frontend/src/pages/command-center/__tests__/tmp-r22-tiers.test.ts`、
+    `frontend/e2e/tmp-r22-visual.mjs` 用完即删。
+- 边界（如实记录）：
+  - 五档演示**不会**产生 elevated / critical：D 档 40% 落在 25–50（attention），E 档 80% 落在 75–85（high），
+    `≥85%` 红框只在自定义加压或局部过载时出现；演示要展示橙框/红框必须手选区域加压（与既有五档参数一致，未改档位）；
+  - A / B 档 44 个区域全部是 `structural_only`（`area_not_measured` 等结构性信号），因此地图仍然无色框——
+    这是设计上的「结构性风险不染色」，不是着色失效；
+  - 本轮未重启后端（只改前端），未 commit、未 push；本机状态留在 C 档（主线）便于演示
+
+## 第二十三轮：注入失败要说明原因 + 观测过期提示（2026-11-27，纯前端）
+
+> 现场现象：点「按此档注入」后地图不画路线、区域黄框一直在，面板只显示一行英文
+> `Request failed with status code 401`。根因是 **token 24h 到期**（`auth.ts: expiresIn: '24h'`），
+> 四步注入全部 401；后端 401 响应体只有 `error.code`、**没有 `message` 字段**，
+> 旧 `errorMessageOf` 因此落到 axios 英文串，操作员误以为系统故障。
+
+- `DemoInjectButton.tsx`
+  - `errorMessageOf` 重写：401 → 「登录已过期（有效期 24 小时）…」/「未登录…」；403 → 无权限；
+    404 → 接口不存在（提示重启后端）；5xx → `后端错误（HTTP n）：detail`；其余仍前缀「注入失败：」。
+  - 401 判定优先看**请求是否携带过 Authorization**（`error.config.headers`），
+    因为 `safetyApi` 的响应拦截器会先清掉 token，只看 `localStorage` 会把「过期」误判成「未登录」。
+  - 401 时清除 `admin_token` / `admin_username`；与登录相关的错误条追加「前往登录 →」（`/login`）。
+  - 注入 `catch` 分支清掉 `result` / `presetOutcome` / `message` 并触发 `onDone`，
+    避免上一次成功文案与「与预期一致」对照盖住失败；**区域染色不在前端清空**，只由后端重算驱动。
+  - 「保持新鲜」旁显示状态：`当前状态：未启用` ↔ `当前状态：运行中 · 每 45 秒重放 · 已重放 N 次`，
+    N 仅统计定时器触发的重放，停止时归零。
+- `services/safetyApi.ts`：**追加**响应拦截器，401 自动清除失效凭证（既有方法与字段未改）。
+- `commandCenterUtils.ts`：新增 `degradedObservationHint(observationCount, maxAgeSeconds)`，
+  有效期逐字取自场景 `max_observation_age_seconds`（90 秒是设计属性，前端不改写）。
+- `LivePage.tsx` / `LivePage.css`：`DEGRADED` 时在地图下方追加 `.live-map-degraded-hint`，
+  有观测 → 「观测有效期 90 秒…保持新鲜…每 45 秒自动重放」；无观测 → 「当前没有任何观测…点击任一档位」。
+- 验证（本机，2026-11-27，vite 5173 + backend 8010，真实 401）：
+  - `frontend npm run build` 0 error（504ms）；`npm test` **17 文件 / 137 用例全部通过**（新增 10 例）：
+    `DemoInjectButton` +7（未登录 401、过期 401 并清凭证、拦截器先清 token 仍判过期、403、5xx、
+    失败清旧对照 + `onDone`、保持新鲜计数 60s → N=1），`deriveZoneAlert` +3（`degradedObservationHint`）。
+  - Playwright（`/live`，`skyguard-time-segment=exit`，未改后端）：
+    - 未登录 + 401 → 面板文案 = 「未登录。请先点击右上角「登录」，使用 admin 账号登录后再注入。」
+      + 「前往登录 →」（`href=/login`，出现 1 处），`admin_token` 已清除；
+    - 携带过期 token + 401 → 「登录已过期（有效期 24 小时）…」，`admin_token` / `admin_username` 均清除，
+      预期对照表 `.demo-inject-compare` = 0（旧结果已清）；
+    - `DEGRADED` + 0 观测 → 「当前没有任何观测。请先在页面右上角「注入演示数据」中点击任一档位。」；
+    - `DEGRADED` + 1 条观测（其余区域缺失）→ 「观测有效期 90 秒。若需要持续演示…保持新鲜…」；
+    - 保持新鲜：启动后 0 次 → 50s 后「已重放 1 次」→ 停止后「当前状态：未启用」；
+    - page error 0，console error 仅 4 条**预期内**的 401 网络记录（故意未登录写入）。
+  - 临时脚本 `frontend/e2e/tmp-r23-verify.mjs` 用完即删；本轮**未修改** `backend/src/**`。
+- 边界（如实记录）：
+  - 401 的中文说明只覆盖**前端展示**；token 有效期仍为 24h，未做自动续期或静默刷新；
+  - 注入失败后黄框是否消失取决于后端观测是否过期（前端不伪造、不清空染色）；
+  - 保持新鲜计数是定时器次数，不代表每次重放都成功（写失败会在错误条说明）。
+

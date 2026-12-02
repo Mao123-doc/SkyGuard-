@@ -1,7 +1,8 @@
 .live-page { min-height: 100vh; background: var(--bg); }
 .live-content { width: min(1920px, 100%); margin: 0 auto; padding: 16px 22px 24px; }
-.live-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.live-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; margin-bottom: 14px; }
 .live-summary > div { display: grid; align-content: start; gap: 3px; min-height: 78px; padding: 12px 16px; border: 1px solid var(--border); background: var(--panel); }
+.live-summary > .live-summary-action { display: flex; align-items: center; justify-content: flex-end; min-height: 0; padding: 0; border: 0; background: transparent; }
 .live-summary span { color: var(--muted); font-size: 11px; }
 .live-summary strong { color: var(--text); font: 650 25px var(--font-display); }
 .live-summary strong small { margin-left: 8px; color: var(--muted); font: 11px var(--font-sans); }
@@ -11,20 +12,8 @@
 .live-center-stack { display: grid; grid-template-rows: minmax(330px, 1fr) minmax(260px, .8fr); gap: 14px; min-width: 0; }
 .live-right-stack { display: grid; align-content: start; gap: 14px; min-width: 0; }
 .live-error { padding: 9px 12px; border-left: 2px solid var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 6%, var(--panel)); }
+.live-scope-note { margin: 0 0 10px; padding: 7px 11px; border-left: 2px solid var(--accent); color: var(--muted); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); font-size: 10px; }
 .live-notice { padding: 12px 2px 0; color: var(--faint); font-size: 10px; }
-.live-staff-contract { margin-top: 14px; padding: 14px; border: 1px solid var(--border); background: var(--panel); }
-.live-staff-contract header { display: flex; justify-content: space-between; gap: 12px; }
-.live-staff-contract header span { color: var(--accent); font: 9px var(--font-mono); }
-.live-staff-contract h2 { margin: 2px 0 0; font-size: 15px; }
-.live-staff-contract header small, .live-staff-contract > p, .live-staff-contract footer { color: var(--muted); font-size: 10px; }
-.live-staff-contract > p { margin: 10px 0; }
-.live-staff-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.live-staff-grid article { display: grid; gap: 5px; padding: 10px; border: 1px solid var(--border); background: var(--panel-2); }
-.live-staff-grid article[data-state="restricted"], .live-staff-grid article[data-state="closed"] { border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
-.live-staff-grid span, .live-staff-grid small { color: var(--muted); font-size: 10px; }
-.live-staff-grid div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); padding-top: 5px; font-size: 10px; }
-.live-staff-grid em { color: var(--faint); font-style: normal; text-align: right; }
-.live-staff-contract footer { margin-top: 10px; }
 .live-empty { color: var(--muted); }
 .live-pipeline,.live-exit-ops { padding: 14px; border: 1px solid var(--border); background: var(--panel); }
 .live-pipeline header,.live-exit-ops header { display: flex; justify-content: space-between; gap: 10px; }
@@ -64,5 +53,27 @@
 .map-region[data-density-level="2"] { fill: color-mix(in srgb, var(--dens-2) 55%, transparent); }
 .map-region[data-density-level="3"] { fill: color-mix(in srgb, var(--dens-3) 62%, transparent); }
 .map-region[data-density-level="4"] { fill: color-mix(in srgb, var(--dens-4) 72%, transparent); }
-@media (max-width: 1160px) { .live-entry-grid { grid-template-columns: minmax(280px, .9fr) minmax(360px, 1.1fr); } .live-entry-grid > :last-child { grid-column: 1 / -1; } .live-staff-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .live-content { padding: 12px; } .live-summary { gap: 7px; } .live-summary > div { min-height: 68px; padding: 9px; } .live-summary strong { font-size: 18px; } .live-entry-grid { grid-template-columns: minmax(0, 1fr); } .live-center-stack { grid-template-rows: auto auto; } .live-entry-grid > :last-child { grid-column: auto; } .live-staff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .live-data-legend > div { grid-template-columns: 1fr; } .live-pipeline ol { grid-template-columns: 1fr; } }
+.live-entry-stack { grid-template-rows: auto auto; }
+.live-active-stack { grid-template-rows: auto auto; }
+.live-exit-center-stack { display: grid; align-content: start; gap: 14px; min-width: 0; }
+
+/* 感知降级说明：告诉操作员「怎么恢复」，而不只是「为什么没路线」。 */
+.live-map-degraded-hint {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-left: 2px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  color: var(--warn);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+
+
+@media (max-width: 1160px) {
+  .live-entry-grid { grid-template-columns: minmax(280px, .9fr) minmax(360px, 1.1fr); }
+  .live-entry-grid > :last-child { grid-column: 1 / -1; }
+  .live-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .live-summary > .live-summary-action { grid-column: 1 / -1; justify-content: flex-start; min-height: 0; }
+}
+@media (max-width: 720px) { .live-content { padding: 12px; } .live-summary { gap: 7px; } .live-summary > div { min-height: 68px; padding: 9px; } .live-summary strong { font-size: 18px; } .live-entry-grid { grid-template-columns: minmax(0, 1fr); } .live-center-stack { grid-template-rows: auto auto; } .live-entry-grid > :last-child { grid-column: auto; } .live-data-legend > div { grid-template-columns: 1fr; } .live-pipeline ol { grid-template-columns: 1fr; } }

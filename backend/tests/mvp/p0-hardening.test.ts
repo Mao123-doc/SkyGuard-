@@ -9,11 +9,26 @@ import { loadSafetyScenario } from '../../src/services/safety/scenario';
 import { MvpService } from '../../src/services/mvp';
 import { PersistentStateStore } from '../../src/services/state/persistent-store';
 import { productionAuthConfigErrors } from '../../src/api/v1/auth';
-import { loadDisplayPackage } from '../../src/services/perception/display';
+import { loadDisplayPackage, resetDisplayCacheForTests } from '../../src/services/perception/display';
 import { adaptDisplayFrame, ingestPerceptionDraft } from '../../src/services/perception/adapter';
 import { ADMIN } from './fixtures';
 
 const SCENARIO_PATH = path.resolve(__dirname, '../../../data/scenarios/hankou-mvp.json');
+const PERCEPTION_FIXTURE_ROOT = path.resolve(__dirname, '../fixtures');
+
+/** 运行数据包已移除；测试只读取 fixtures 中的同一份字节，生产 DATA_ROOT 不变。 */
+function loadDisplayFixture() {
+  const previous = process.env.DATA_ROOT;
+  process.env.DATA_ROOT = PERCEPTION_FIXTURE_ROOT;
+  try {
+    resetDisplayCacheForTests();
+    return loadDisplayPackage('citystreet-display');
+  } finally {
+    if (previous === undefined) delete process.env.DATA_ROOT;
+    else process.env.DATA_ROOT = previous;
+    resetDisplayCacheForTests();
+  }
+}
 
 function service(dir: string) {
   const scenario = loadSafetyScenario(SCENARIO_PATH);
@@ -116,7 +131,7 @@ test('P0-4 伪造/未签名的感知草稿不能进入安全域', () => {
   try {
     const { scenario, safety } = service(dir);
     const region = scenario.regions.find(item => item.id === 'R_S04_L1_CREST')!;
-    const loaded = loadDisplayPackage('citystreet-display');
+    const loaded = loadDisplayFixture();
     const original = adaptDisplayFrame(loaded, loaded.frames[0])[0];
     const forged = {
       ...original,

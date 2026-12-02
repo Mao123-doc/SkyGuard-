@@ -17,7 +17,7 @@ import {
   resetDisplayCacheForTests,
 } from '../../src/services/perception/display';
 
-const REPO_PACKAGE = path.resolve(__dirname, '../../../data/perception/citystreet-display');
+const REPO_PACKAGE = path.resolve(__dirname, '../fixtures/perception/citystreet-display');
 const PACKAGE_ID = 'citystreet-display';
 
 /** 1×1 像素合法 JPEG，仅用于验证 basemap 路由的 Content-Type。 */

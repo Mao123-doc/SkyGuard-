@@ -42,7 +42,8 @@
 
 ## C2. 感知回放展示包（2026-11-08）
 
-- [x] `data/perception/citystreet-display/` 附 `PROVENANCE.json`（来源/时间基/标定/真值/许可/哈希）
+- [x] `backend/tests/fixtures/perception/citystreet-display/` 附 `PROVENANCE.json`（来源/时间基/标定/真值/许可/哈希）；第十轮已恢复运行副本到 `data/perception/` 并在 P3 展示
+- [x] `/replay` P3「感知算法验证」区块挂载回放面板；包缺失时显示指定降级文案，左右列照常渲染
 - [x] 加载时 zod 结构校验 + 跨字段一致性校验，失败整包 422（fail closed）
 - [x] 只读 API `/api/v1/perception/*`，与 `/safety`、`/mvp` 隔离，不进入规划与校验
 - [x] 前端永久标注 `DEMO 回放 · 非实时` / `无真值标注` / `许可 UNVERIFIED`

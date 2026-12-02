@@ -61,9 +61,11 @@ backend/src/
     safety.ts                既有安全 API
     mvp.ts                   MVP API
   mcp/server.ts              MCP stdio Server
-frontend/src/pages/command-center/
-  CommandCenterPage.tsx      既有大屏
-  MvpPanels.tsx              预测/Agent/人员/审批/工单面板
+frontend/src/pages/plan|live|sanyang|replay|audit/
+  新版 5 页：PlanPage / LivePage / SanyangPage / ReplayPage / AuditPage
+  （旧版大屏 CommandCenterPage + MvpPanels 已于第十九轮删除；预测/Agent/审批/工单面板并入上述页面）
+frontend/src/pages/command-center/components/
+  NetworkMap / MapLegend / MapLineAnnotations / ZoneAlertOverlay   跨页共用地图组件
 frontend/src/services/
   safetyApi.ts               既有安全 API 客户端
   mvpApi.ts                  MVP API 客户端
